@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     ocr_model: str = "claude-haiku-5-5"
     ocr_concurrency: int = 8
 
+    # Local embedding model; changing it requires `make index ARGS=--reindex`
+    # and a matching vector(...) size in the chunks table.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
     # Postgres + pgvector (used from Phase 2 onwards)
     database_url: str = "postgresql://kyb:kyb@localhost:5432/kyb"
 
