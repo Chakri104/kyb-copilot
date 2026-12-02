@@ -1,0 +1,31 @@
+"""Application settings, loaded from environment variables or a .env file."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # Companies House (free key: https://developer.company-information.service.gov.uk/)
+    companies_house_api_key: SecretStr
+    companies_house_base_url: str = "https://api.company-information.service.gov.uk"
+
+    # LLM. If anthropic_api_key is unset, the SDK resolves credentials itself
+    # (ANTHROPIC_API_KEY in the real environment, or an `ant auth login` profile).
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+
+    # Postgres + pgvector (used from Phase 2 onwards)
+    database_url: str = "postgresql://kyb:kyb@localhost:5432/kyb"
+
+    log_level: str = "INFO"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
