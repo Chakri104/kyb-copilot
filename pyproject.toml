@@ -16,6 +16,9 @@ dependencies = [
     "pgvector>=0.3",
     "numpy>=2.0",
     "fastembed>=0.5",
+    "pypdfium2>=4.30",
+    "pillow>=11.0",
+    "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -24,6 +27,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
     "mypy>=1.11",
+    "types-defusedxml>=0.7",
 ]
 
 [build-system]

@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     llm_model: str = "claude-opus-5-5"
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
+    # OCR for scanned PDF filings (model chosen by a 3-model comparison; see llm/vision.py)
+    ocr_model: str = "claude-haiku-5-5"
+    ocr_concurrency: int = 8
+
     # Postgres + pgvector (used from Phase 2 onwards)
     database_url: str = "postgresql://kyb:kyb@localhost:5432/kyb"
 
