@@ -1,5 +1,6 @@
 """FastAPI application: HTTP layer only; logic lives in services/."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -7,6 +8,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from kyb_copilot import __version__
 from kyb_copilot.companies_house import (
@@ -16,10 +18,16 @@ from kyb_copilot.companies_house import (
     CompanySnapshot,
     InvalidCompanyNumberError,
 )
+from kyb_copilot.companies_house.client import normalise_company_number
 from kyb_copilot.companies_house.models import CompanySearchItem
 from kyb_copilot.config import get_settings
+from kyb_copilot.db import create_pool
 from kyb_copilot.llm import LLMError, LLMProvider, LLMRefusalError
 from kyb_copilot.llm.anthropic_provider import AnthropicProvider
+from kyb_copilot.rag.embeddings import FastEmbedEmbedder
+from kyb_copilot.rag.reranking import FastEmbedReranker
+from kyb_copilot.rag.retrieval import HybridRetriever
+from kyb_copilot.services.answering import AnswerResult, answer_question
 from kyb_copilot.services.briefing import BriefResult, build_company_brief
 
 logger = logging.getLogger("kyb_copilot")
@@ -40,8 +48,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
         ),
     )
+    app.state.pool = create_pool(settings.database_url)
+    await app.state.pool.open()
+    # Local models load once at startup (a few seconds), not per request.
+    embedder, reranker = await asyncio.gather(
+        asyncio.to_thread(FastEmbedEmbedder, settings.embedding_model, settings.model_cache_dir),
+        asyncio.to_thread(FastEmbedReranker, settings.reranker_model, settings.model_cache_dir),
+    )
+    app.state.retriever = HybridRetriever(app.state.pool, embedder, reranker)
     yield
     await app.state.ch_client.aclose()
+    await app.state.pool.close()
 
 
 app = FastAPI(title="KYB Copilot", version=__version__, lifespan=lifespan)
@@ -57,8 +74,18 @@ def get_llm(request: Request) -> LLMProvider:
     return llm
 
 
+def get_retriever(request: Request) -> HybridRetriever:
+    retriever: HybridRetriever = request.app.state.retriever
+    return retriever
+
+
 CHClient = Annotated[CompaniesHouseClient, Depends(get_ch_client)]
 LLM = Annotated[LLMProvider, Depends(get_llm)]
+Retriever = Annotated[HybridRetriever, Depends(get_retriever)]
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
 
 
 @app.exception_handler(InvalidCompanyNumberError)
@@ -114,4 +141,24 @@ async def company_brief(company_number: str, ch: CHClient, llm: LLM) -> BriefRes
         result.output_tokens,
         result.latency_ms,
     )
+    return result
+
+
+@app.post("/companies/{company_number}/ask")
+async def ask(
+    company_number: str, body: AskRequest, retriever: Retriever, llm: LLM
+) -> AnswerResult:
+    number = normalise_company_number(company_number)
+    try:
+        result = await answer_question(number, body.question, retriever, llm)
+    except LLMRefusalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LLMError as exc:
+        logger.warning("LLM error: %s", exc)
+        raise HTTPException(status_code=503, detail="LLM unavailable") from exc
+    logger.info(
+        "ask company=%s sources=%d invalid_citations=%d uncited=%d timings=%s",
+        number, len(result.sources), len(result.invalid_citations),
+        len(result.uncited_statements), result.timings_ms,
+    )  # fmt: skip
     return result

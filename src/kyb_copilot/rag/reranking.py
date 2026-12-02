@@ -1,0 +1,36 @@
+"""Cross-encoder reranking.
+
+Unlike an embedding model, a cross-encoder reads the question and a passage together,
+so it judges relevance far better; it is too slow to run on every chunk, so it only
+re-scores the few dozen candidates that search already found. In our first test it was
+the only model that matched "Is the company making money?" to a profit sentence.
+"""
+
+import asyncio
+from pathlib import Path
+from typing import Protocol
+
+
+class Reranker(Protocol):
+    model_name: str
+
+    async def score(self, query: str, passages: list[str]) -> list[float]: ...
+
+
+class FastEmbedReranker:
+    def __init__(
+        self, model_name: str = "BAAI/bge-reranker-base", cache_dir: Path | None = None
+    ) -> None:
+        from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+        self.model_name = model_name
+        self._model = TextCrossEncoder(model_name, cache_dir=str(cache_dir) if cache_dir else None)
+
+    async def score(self, query: str, passages: list[str]) -> list[float]:
+        if not passages:
+            return []
+
+        def run() -> list[float]:
+            return [float(s) for s in self._model.rerank(query, passages)]
+
+        return await asyncio.to_thread(run)  # CPU-bound

@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -25,6 +25,10 @@ ingest:
 # usage: make parse [C="00445790"]  (no C = all unparsed documents)
 parse:
 	.venv/bin/python -m kyb_copilot.parse $(C)
+
+# usage: make ask C=00445790 Q="What are the principal risks?"
+ask:
+	.venv/bin/python -m kyb_copilot.ask $(C) "$(Q)" --sources
 
 # usage: make index [C="00445790"] [ARGS=--reindex]
 index:

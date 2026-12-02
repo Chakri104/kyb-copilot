@@ -27,7 +27,9 @@ async def _run(company_numbers: list[str], reindex: bool) -> None:
         print(f"{len(docs)} document(s) to index")
         if not docs:
             return
-        embedder = await asyncio.to_thread(FastEmbedEmbedder, settings.embedding_model)
+        embedder = await asyncio.to_thread(
+            FastEmbedEmbedder, settings.embedding_model, settings.model_cache_dir
+        )
         for doc_id, company, made_up in docs:
             start = time.perf_counter()
             r = await index_document(pool, embedder, doc_id, company, made_up)

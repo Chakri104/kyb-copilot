@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Local embedding model; changing it requires `make index ARGS=--reindex`
     # and a matching vector(...) size in the chunks table.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    # Downloaded model files. The library's default is a temp folder the OS may clear.
+    model_cache_dir: Path = Path("data/models")
 
     # Postgres + pgvector (used from Phase 2 onwards)
     database_url: str = "postgresql://kyb:kyb@localhost:5432/kyb"
