@@ -72,12 +72,38 @@ class PersonWithSignificantControl(_CHModel):
     country_of_residence: str | None = None
 
 
+class FilingLinks(_CHModel):
+    document_metadata: str | None = None  # absent for filings with no image
+
+
 class Filing(_CHModel):
     transaction_id: str | None = None
     date: dt.date | None = None
     category: str | None = None
     type: str | None = None
     description: str | None = None
+    pages: int | None = None
+    links: FilingLinks | None = None
+
+
+class DocumentResource(_CHModel):
+    content_length: int | None = None
+
+
+class DocumentLinks(_CHModel):
+    self_: str | None = Field(default=None, alias="self")
+    document: str | None = None  # the /content URL
+
+
+class DocumentMetadata(_CHModel):
+    """Document API metadata: which formats a filed document is available in."""
+
+    company_number: str | None = None
+    significant_date: dt.datetime | None = None
+    significant_date_type: str | None = None  # "made-up-date" for accounts
+    pages: int | None = None
+    resources: dict[str, DocumentResource] = Field(default_factory=dict)  # MIME type -> size
+    links: DocumentLinks = Field(default_factory=DocumentLinks)
 
 
 class CompanySnapshot(_CHModel):

@@ -44,7 +44,10 @@ class BriefResult(BaseModel):
 
 def render_snapshot(snapshot: CompanySnapshot) -> str:
     """Compact JSON of the snapshot; current officers/PSCs first, nulls dropped."""
-    data = snapshot.model_dump(mode="json", exclude_none=True)
+    # Document links are plumbing, not facts: leave them out of the prompt.
+    data = snapshot.model_dump(
+        mode="json", exclude_none=True, exclude={"filings": {"__all__": {"links"}}}
+    )
     data["officers"] = sorted(data["officers"], key=lambda o: "resigned_on" in o)
     data["pscs"] = sorted(data["pscs"], key=lambda p: "ceased_on" in p)
     return json.dumps(data, sort_keys=True, separators=(",", ":"))

@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables or a .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -22,6 +23,9 @@ class Settings(BaseSettings):
 
     # Postgres + pgvector (used from Phase 2 onwards)
     database_url: str = "postgresql://kyb:kyb@localhost:5432/kyb"
+
+    # Downloaded filings (gitignored)
+    document_store_dir: Path = Path("data/documents")
 
     log_level: str = "INFO"
 

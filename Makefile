@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -17,6 +17,10 @@ db:
 
 migrate:
 	.venv/bin/python -m kyb_copilot.db migrate
+
+# usage: make ingest C="00445790 12485364"
+ingest:
+	.venv/bin/python -m kyb_copilot.ingest $(C)
 
 lint:
 	.venv/bin/ruff check . && .venv/bin/ruff format --check .
