@@ -16,8 +16,9 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from kyb_copilot.agent import guardrails
 from kyb_copilot.llm.base import LLMProvider
 from kyb_copilot.rag.retrieval import RetrievedChunk, Retriever
 
@@ -69,6 +70,8 @@ class AnswerResult(BaseModel):
     output_tokens: int
     timings_ms: dict[str, int]
     stop_reason: str | None = None
+    # Sources withheld from the model because the injection scanner matched them.
+    excluded_sources: list[dict[str, str]] = Field(default_factory=list)
 
 
 @dataclass
@@ -125,15 +128,25 @@ async def answer_question(
     top_k: int = 6,
 ) -> AnswerResult:
     retrieval = await retriever.retrieve(company_number, question, top_k)
-    chunks = retrieval.chunks
     timings = dict(retrieval.timings_ms)
+    # A single-shot answer has no turn in which to reason about planted instructions, so
+    # unlike the agent (which is warned and must flag them), /ask withholds such sources
+    # and reports that it did. Real filings never match (agent/guardrails.py).
+    chunks, excluded = [], []
+    for c in retrieval.chunks:
+        hits = guardrails.scan(f"{c.section or ''} {c.content}")
+        if hits:
+            excluded.append({"chunk_id": str(c.chunk_id), "pages": _pages(c),
+                             "patterns": ", ".join(n for n, _ in hits)})  # fmt: skip
+        else:
+            chunks.append(c)
 
     if not chunks:
         return AnswerResult(
             company_number=company_number, question=question,
-            answer_markdown="No indexed filings were found for this company.",
+            answer_markdown="No usable indexed filings were found for this company.",
             sources=[], invalid_citations=[], uncited_statements=[], model="none",
-            input_tokens=0, output_tokens=0, timings_ms=timings,
+            input_tokens=0, output_tokens=0, timings_ms=timings, excluded_sources=excluded,
         )  # fmt: skip
 
     user = f"{render_sources(chunks)}\n\nQuestion: {question}"
@@ -159,5 +172,5 @@ async def answer_question(
         company_number=company_number, question=question, answer_markdown=resp.text,
         sources=sources, invalid_citations=check.invalid, uncited_statements=check.uncited,
         model=resp.model, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
-        timings_ms=timings, stop_reason=resp.stop_reason,
+        timings_ms=timings, stop_reason=resp.stop_reason, excluded_sources=excluded,
     )  # fmt: skip

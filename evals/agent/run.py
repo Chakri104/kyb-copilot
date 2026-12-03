@@ -186,7 +186,9 @@ def grade(case: dict[str, Any], run: AgentRun, verdict: dict[str, Any] | None) -
     return g
 
 
-async def main_async(variant: str, reps: int, only: set[str] | None, concurrency: int) -> int:
+async def main_async(
+    variant: str, reps: int, only: set[str] | None, concurrency: int, min_correct: float | None
+) -> int:
     s = get_settings()
     cases = [c for c in map(json.loads, CASES.open()) if not only or c["id"] in only]
     out = FLOW / variant
@@ -261,8 +263,21 @@ async def main_async(variant: str, reps: int, only: set[str] | None, concurrency
     finally:
         await ch.aclose()
         await pool.close()
-    summarise([json.loads(line) for line in results.open()])
-    return 0
+    rows = [json.loads(line) for line in results.open()]
+    summarise(rows)
+    if min_correct is None:
+        return 0
+    # Gate mode (CI): every requested run must exist (an API error is a failure, not a
+    # skip) and the share of correct reports must reach the bar.
+    wanted = {(c["id"], rep) for c in cases for rep in range(reps)}
+    got = [r for r in rows if (r["case"], r["rep"]) in wanted]
+    score = statistics.fmean(r["grade"]["correct"] for r in got) if got else 0.0
+    ok = len(got) == len(wanted) and score >= min_correct
+    print(
+        f"\nGATE {'PASS' if ok else 'FAIL'}: {score:.0%} correct over {len(got)}/{len(wanted)}"
+        f" runs (bar {min_correct:.0%})"
+    )
+    return 0 if ok else 1
 
 
 def summarise(rows: list[dict[str, Any]]) -> None:
@@ -312,10 +327,13 @@ def main() -> None:
     parser.add_argument("--reps", type=int, default=1)
     parser.add_argument("--cases", help="comma-separated case ids")
     parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--min-correct", type=float, help="gate: exit 1 below this share")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
     only = set(args.cases.split(",")) if args.cases else None
-    raise SystemExit(asyncio.run(main_async(args.variant, args.reps, only, args.concurrency)))
+    raise SystemExit(
+        asyncio.run(main_async(args.variant, args.reps, only, args.concurrency, args.min_correct))
+    )
 
 
 if __name__ == "__main__":

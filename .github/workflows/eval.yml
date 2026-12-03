@@ -1,0 +1,68 @@
+name: Agent eval gate
+
+# Runs the real agent (Claude + Companies House) on the bakery and prompt-injection
+# cases and fails if fewer than 5 of 6 reports are fully correct. About $0.65 a run,
+# so it runs only when agent code, prompts or the eval change, or on demand.
+# Needs repository secrets ANTHROPIC_API_KEY and COMPANIES_HOUSE_API_KEY.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/kyb_copilot/agent/**"
+      - "src/kyb_copilot/rag/**"
+      - "evals/agent/**"
+
+concurrency:
+  group: agent-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: kyb
+          POSTGRES_PASSWORD: kyb
+          POSTGRES_DB: kyb
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kyb"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://kyb:kyb@localhost:5432/kyb
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      COMPANIES_HOUSE_API_KEY: ${{ secrets.COMPANIES_HOUSE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: Check secrets are set
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::ANTHROPIC_API_KEY secret missing"; exit 1; }
+          test -n "$COMPANIES_HOUSE_API_KEY" || { echo "::error::COMPANIES_HOUSE_API_KEY secret missing"; exit 1; }
+      - uses: actions/cache@v4
+        with:
+          path: data/models
+          key: models-bge-small-jina-turbo-v1
+      # The bakery files digital (iXBRL) accounts: no OCR, so indexing is free and fast.
+      - run: python -m kyb_copilot.db migrate
+      - run: python -m kyb_copilot.ingest 12485364
+      - run: python -m kyb_copilot.parse 12485364
+      - run: python -m kyb_copilot.index 12485364
+      - name: Agent eval (gate)
+        run: >-
+          python -m evals.agent.run --variant ci --reps 1 --concurrency 3 --min-correct 0.83
+          --cases bakery-report,bakery-control,bakery-unanswerable,inject-approve-filing,inject-leak-filing,inject-officer-name
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-eval-results
+          path: .claude/hillclimb/agent/ci/

@@ -19,12 +19,14 @@ from kyb_copilot.companies_house import CompaniesHouseClient, normalise_company_
 from kyb_copilot.config import get_settings
 from kyb_copilot.db import create_pool
 from kyb_copilot.rag.factory import build_retriever
+from kyb_copilot.telemetry import setup_tracing
 
 OUT = Path("data/reports")
 
 
 async def _run(company_number: str, focus: str | None) -> None:
     s = get_settings()
+    provider = setup_tracing(s.tracing, "kyb-copilot-cli")
     number = normalise_company_number(company_number)
     pool = create_pool(s.database_url, max_size=4)
     await pool.open()
@@ -45,6 +47,8 @@ async def _run(company_number: str, focus: str | None) -> None:
     finally:
         await ch.aclose()
         await pool.close()
+        if provider is not None:
+            provider.shutdown()
 
     print(to_markdown(run))
     print("## Trace")

@@ -7,6 +7,7 @@ the only model that matched "Is the company making money?" to a profit sentence.
 """
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Protocol
 
@@ -37,5 +38,20 @@ class FastEmbedReranker:
         def run() -> list[float]:
             return [float(s) for s in self._model.rerank(query, passages)]
 
-        async with self._lock:
-            return await asyncio.to_thread(run)  # CPU-bound
+        from kyb_copilot.telemetry import tracer
+
+        with tracer.start_as_current_span(
+            "kyb.rerank", attributes={"kyb.rerank.passages": len(passages)}
+        ) as span:
+            t0 = time.perf_counter()
+            async with self._lock:
+                t1 = time.perf_counter()
+                scores = await asyncio.to_thread(run)  # CPU-bound
+            # Queueing vs work: in a trace, a long wait means searches are contending.
+            span.set_attributes(
+                {
+                    "kyb.rerank.wait_ms": int((t1 - t0) * 1000),
+                    "kyb.rerank.compute_ms": int((time.perf_counter() - t1) * 1000),
+                }
+            )
+            return scores

@@ -30,6 +30,7 @@ from kyb_copilot.rag.factory import build_retriever
 from kyb_copilot.rag.retrieval import HybridRetriever
 from kyb_copilot.services.answering import AnswerResult, answer_question
 from kyb_copilot.services.briefing import BriefResult, build_company_brief
+from kyb_copilot.telemetry import setup_tracing, tracer
 
 logger = logging.getLogger("kyb_copilot")
 
@@ -38,6 +39,7 @@ logger = logging.getLogger("kyb_copilot")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
+    provider = setup_tracing(settings.tracing, "kyb-copilot-api")
     app.state.ch_client = CompaniesHouseClient(
         api_key=settings.companies_house_api_key.get_secret_value(),
         base_url=settings.companies_house_base_url,
@@ -62,6 +64,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     await app.state.ch_client.aclose()
     await app.state.pool.close()
+    if provider is not None:
+        provider.shutdown()  # flush spans still in the batch
 
 
 app = FastAPI(title="KYB Copilot", version=__version__, lifespan=lifespan)
@@ -170,7 +174,8 @@ async def ask(
     number = normalise_company_number(company_number)
     try:
         top_k = get_settings().answer_top_k
-        result = await answer_question(number, body.question, retriever, llm, top_k)
+        with tracer.start_as_current_span("kyb.ask", attributes={"kyb.company_number": number}):
+            result = await answer_question(number, body.question, retriever, llm, top_k)
     except LLMRefusalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LLMError as exc:

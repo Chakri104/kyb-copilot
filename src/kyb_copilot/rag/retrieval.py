@@ -24,6 +24,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from kyb_copilot.rag.embeddings import Embedder
 from kyb_copilot.rag.reranking import Reranker
+from kyb_copilot.telemetry import tracer
 
 RRF_K = 60  # standard constant: dampens the advantage of the very top ranks
 
@@ -169,6 +170,15 @@ class HybridRetriever:
         ]
 
     async def retrieve(self, company_number: str, query: str, top_k: int = 6) -> RetrievalResult:
+        with tracer.start_as_current_span(
+            "kyb.retrieve", attributes={"kyb.recency": self._recency, "kyb.top_k": top_k}
+        ) as span:
+            result = await self._retrieve(company_number, query, top_k)
+            span.set_attributes({f"kyb.retrieve.{k}": v for k, v in result.timings_ms.items()})
+            span.set_attribute("kyb.retrieve.latest_only", result.latest_document_id is not None)
+            return result
+
+    async def _retrieve(self, company_number: str, query: str, top_k: int) -> RetrievalResult:
         timings: dict[str, int] = {}
         t0 = time.perf_counter()
         vec = await self._embedder.embed_query(query)

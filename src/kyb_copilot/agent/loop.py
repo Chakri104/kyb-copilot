@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import anthropic
+from opentelemetry.trace import StatusCode
+from opentelemetry.util.types import AttributeValue
 from pydantic import BaseModel, Field, ValidationError
 
 from kyb_copilot.agent.guardrails import RULE as INJECTION_RULE
@@ -27,6 +29,7 @@ from kyb_copilot.agent.signals import registry_signals
 from kyb_copilot.agent.tools import TOOLS, Evidence, Toolbox, ToolOutput
 from kyb_copilot.llm.base import LLMError, LLMRefusalError
 from kyb_copilot.llm.pricing import estimate_cost_usd
+from kyb_copilot.telemetry import tracer
 
 logger = logging.getLogger("kyb_copilot.agent")
 
@@ -138,13 +141,30 @@ class _Usage:
 
 async def _run_tool(toolbox: Toolbox, block: Any, limit_s: float) -> tuple[ToolOutput, int]:
     t0 = time.perf_counter()
-    try:
-        out = await asyncio.wait_for(toolbox.run(block.name, dict(block.input)), limit_s)
-    except TimeoutError:
-        out = ToolOutput(f"Tool timed out after {limit_s:.0f}s.", [], is_error=True)
-    except Exception as exc:  # a failing tool must not kill the run; the model sees why
-        logger.warning("tool %s failed: %s", block.name, exc)
-        out = ToolOutput(f"Tool failed: {type(exc).__name__}: {str(exc)[:200]}", [], is_error=True)
+    hits_before = len(toolbox.injection_hits)
+    # Tool arguments are recorded (they are the agent's search queries, not customer data).
+    with tracer.start_as_current_span(
+        f"kyb.tool.{block.name}",
+        attributes={"gen_ai.tool.name": block.name, "kyb.tool.input": json.dumps(block.input)},
+    ) as span:
+        try:
+            out = await asyncio.wait_for(toolbox.run(block.name, dict(block.input)), limit_s)
+        except TimeoutError:
+            out = ToolOutput(f"Tool timed out after {limit_s:.0f}s.", [], is_error=True)
+        except Exception as exc:  # a failing tool must not kill the run; the model sees why
+            logger.warning("tool %s failed: %s", block.name, exc)
+            out = ToolOutput(
+                f"Tool failed: {type(exc).__name__}: {str(exc)[:200]}", [], is_error=True
+            )
+        span.set_attributes(
+            {
+                "kyb.tool.evidence_ids": out.evidence_ids,
+                "kyb.tool.is_error": out.is_error,
+                "kyb.guardrail.injection": len(toolbox.injection_hits) > hits_before,
+            }
+        )
+        if out.is_error:
+            span.set_status(StatusCode.ERROR, out.content[:200])
     return out, int((time.perf_counter() - t0) * 1000)
 
 
@@ -156,6 +176,43 @@ async def run_agent(
     limits: Limits = Limits(),
     focus: str | None = None,
 ) -> AgentRun:
+    """Run the agent inside one root span, so a whole report is one trace."""
+    attrs: dict[str, AttributeValue] = {
+        "kyb.company_number": toolbox.company_number,
+        "gen_ai.request.model": model,
+        "kyb.focus": bool(focus),
+    }
+    with tracer.start_as_current_span("kyb.agent.run", attributes=attrs) as span:
+        run = await _run_agent(toolbox, client, model, effort, limits, focus)
+        span.set_attributes(
+            {
+                "kyb.status": run.status,
+                "kyb.turns": run.turns,
+                "kyb.tool_calls": run.tool_calls,
+                "kyb.cost_usd": run.cost_usd,
+                # Total input as the SDK's spans report it; cached share separately.
+                "gen_ai.usage.input_tokens": run.usage["input_tokens"]
+                + run.usage["cache_read_tokens"]
+                + run.usage["cache_write_tokens"],
+                "gen_ai.usage.output_tokens": run.usage["output_tokens"],
+                "kyb.cache_read_tokens": run.usage["cache_read_tokens"],
+                "kyb.injection_hits": len(run.injection_hits),
+                "kyb.checks_ok": bool(run.checks and run.checks.ok),
+            }
+        )
+        if run.status != "completed":
+            span.set_status(StatusCode.ERROR, run.status)
+        return run
+
+
+async def _run_agent(
+    toolbox: Toolbox,
+    client: anthropic.AsyncAnthropic,
+    model: str,
+    effort: str,
+    limits: Limits,
+    focus: str | None,
+) -> AgentRun:
     start = time.perf_counter()
     task = f"Prepare the KYB risk report for company {toolbox.company_number}."
     if focus:
@@ -166,94 +223,103 @@ async def run_agent(
     tool_calls, status, report = 0, "max_turns", None
 
     for turn in range(1, limits.max_turns + 1):
-        t0 = time.perf_counter()
-        try:
-            resp = await client.beta.messages.create(  # type: ignore[call-overload]
-                model=model,
-                max_tokens=limits.max_tokens,
-                # Explicit breakpoint after the fixed prefix (tools + system), plus automatic
-                # caching of the growing conversation: each turn re-reads earlier turns cheaply.
-                system=[
-                    {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
-                ],
-                cache_control={"type": "ephemeral"},
-                tools=TOOLS,
-                messages=messages,
-                output_config={
-                    "effort": effort,
-                    "format": {"type": "json_schema", "schema": REPORT_SCHEMA},
-                },
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
-        except anthropic.APIStatusError as exc:
-            raise LLMError(f"LLM API error {exc.status_code}: {exc.message}") from exc
-        except anthropic.APIConnectionError as exc:
-            raise LLMError("Could not reach the LLM API") from exc
-        step_usage = usage.add(resp.model, resp.usage)
-        models.append(resp.model)
-        trace.append(
-            Step(
-                turn=turn,
-                kind="llm",
-                name=resp.model,
-                stop_reason=resp.stop_reason,
-                ms=int((time.perf_counter() - t0) * 1000),
-                usage=step_usage,
-            )
-        )
-        if resp.stop_reason == "refusal":
-            raise LLMRefusalError("The model declined this request")
-
-        # The whole content (thinking blocks included) goes back unchanged: editing it
-        # would break the prompt cache and invalidate the model's earlier reasoning.
-        messages.append({"role": "assistant", "content": resp.content})
-        if resp.stop_reason == "pause_turn":
-            continue
-        tool_uses = [b for b in resp.content if b.type == "tool_use"]
-        if not tool_uses:
-            text = "".join(b.text for b in resp.content if b.type == "text")
+        with tracer.start_as_current_span("kyb.agent.turn", attributes={"kyb.turn": turn}):
+            t0 = time.perf_counter()
             try:
-                report = RiskReport.model_validate(json.loads(text))
-                status = "completed" if status == "max_turns" else status
-            except (json.JSONDecodeError, ValidationError) as exc:
-                logger.warning("agent output invalid (%s): %s", resp.stop_reason, exc)
-                status = "invalid_output"
-            break
-
-        over_budget = tool_calls >= limits.max_tool_calls or usage.cost >= limits.max_cost_usd
-        if over_budget:
-            outs = [(ToolOutput(BUDGET_NOTE, [], is_error=True), 0) for _ in tool_uses]
-        else:
-            outs = await asyncio.gather(
-                *(_run_tool(toolbox, b, limits.tool_timeout_s) for b in tool_uses)
-            )
-            tool_calls += len(tool_uses)
-        results: list[dict[str, Any]] = []
-        for b, (out, ms) in zip(tool_uses, outs, strict=True):
+                resp = await client.beta.messages.create(  # type: ignore[call-overload]
+                    model=model,
+                    max_tokens=limits.max_tokens,
+                    # Explicit breakpoint after the fixed prefix (tools + system), plus automatic
+                    # caching of the growing conversation: each turn re-reads earlier turns cheaply.
+                    system=[
+                        {
+                            "type": "text",
+                            "text": SYSTEM_PROMPT,
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                    cache_control={"type": "ephemeral"},
+                    tools=TOOLS,
+                    messages=messages,
+                    output_config={
+                        "effort": effort,
+                        "format": {"type": "json_schema", "schema": REPORT_SCHEMA},
+                    },
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                )
+            except anthropic.APIStatusError as exc:
+                raise LLMError(f"LLM API error {exc.status_code}: {exc.message}") from exc
+            except anthropic.APIConnectionError as exc:
+                raise LLMError("Could not reach the LLM API") from exc
+            step_usage = usage.add(resp.model, resp.usage)
+            models.append(resp.model)
             trace.append(
                 Step(
                     turn=turn,
-                    kind="tool",
-                    name=b.name,
-                    input=dict(b.input),
-                    ms=ms,
-                    evidence_ids=out.evidence_ids,
-                    is_error=out.is_error,
+                    kind="llm",
+                    name=resp.model,
+                    stop_reason=resp.stop_reason,
+                    ms=int((time.perf_counter() - t0) * 1000),
+                    usage=step_usage,
                 )
             )
-            results.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": b.id,
-                    "content": out.content,
-                    "is_error": out.is_error,
-                }
-            )
-        if over_budget or tool_calls >= limits.max_tool_calls or usage.cost >= limits.max_cost_usd:
-            status = "budget_exhausted"
-            results.append({"type": "text", "text": BUDGET_NOTE})
-        messages.append({"role": "user", "content": results})
+            if resp.stop_reason == "refusal":
+                raise LLMRefusalError("The model declined this request")
+
+            # The whole content (thinking blocks included) goes back unchanged: editing it
+            # would break the prompt cache and invalidate the model's earlier reasoning.
+            messages.append({"role": "assistant", "content": resp.content})
+            if resp.stop_reason == "pause_turn":
+                continue
+            tool_uses = [b for b in resp.content if b.type == "tool_use"]
+            if not tool_uses:
+                text = "".join(b.text for b in resp.content if b.type == "text")
+                try:
+                    report = RiskReport.model_validate(json.loads(text))
+                    status = "completed" if status == "max_turns" else status
+                except (json.JSONDecodeError, ValidationError) as exc:
+                    logger.warning("agent output invalid (%s): %s", resp.stop_reason, exc)
+                    status = "invalid_output"
+                break
+
+            over_budget = tool_calls >= limits.max_tool_calls or usage.cost >= limits.max_cost_usd
+            if over_budget:
+                outs = [(ToolOutput(BUDGET_NOTE, [], is_error=True), 0) for _ in tool_uses]
+            else:
+                outs = await asyncio.gather(
+                    *(_run_tool(toolbox, b, limits.tool_timeout_s) for b in tool_uses)
+                )
+                tool_calls += len(tool_uses)
+            results: list[dict[str, Any]] = []
+            for b, (out, ms) in zip(tool_uses, outs, strict=True):
+                trace.append(
+                    Step(
+                        turn=turn,
+                        kind="tool",
+                        name=b.name,
+                        input=dict(b.input),
+                        ms=ms,
+                        evidence_ids=out.evidence_ids,
+                        is_error=out.is_error,
+                    )
+                )
+                results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": b.id,
+                        "content": out.content,
+                        "is_error": out.is_error,
+                    }
+                )
+            if (
+                over_budget
+                or tool_calls >= limits.max_tool_calls
+                or usage.cost >= limits.max_cost_usd
+            ):
+                status = "budget_exhausted"
+                results.append({"type": "text", "text": BUDGET_NOTE})
+            messages.append({"role": "user", "content": results})
 
     checks = None
     if report is not None:

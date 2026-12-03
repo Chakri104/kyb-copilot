@@ -22,5 +22,12 @@ services:
       db:
         condition: service_healthy
 
+  # Local trace viewer: docker compose --profile tracing up -d jaeger
+  # then run with TRACING=otlp and open http://localhost:16686
+  jaeger:
+    image: jaegertracing/jaeger:2.5.0
+    profiles: [tracing]
+    ports: ["16686:16686", "4318:4318"]
+
 volumes:
   pgdata:

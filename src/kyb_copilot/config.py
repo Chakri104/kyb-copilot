@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     document_store_dir: Path = Path("data/documents")
 
     log_level: str = "INFO"
+    # OpenTelemetry: off | console | otlp (see telemetry.py)
+    tracing: Literal["off", "console", "otlp"] = "off"
 
 
 @lru_cache

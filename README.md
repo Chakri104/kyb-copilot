@@ -37,8 +37,10 @@ flowchart LR
       (registry + filing search + iXBRL facts), rule-based registry signals, structured
       cited risk report with code-side checks; agent eval 71% -> 100% on 7 cases x 2
       (`evals/agent/RESULTS.md`)
-- [ ] **Phase 5: Production hardening.** Guardrails (prompt-injection, hallucinated
-      citations), tracing (OpenTelemetry / Langfuse), caching, cost and latency dashboard
+- [ ] **Phase 5: Production hardening.** *(in progress)* Prompt-injection attacks in the
+      eval and a code-side scanner (agent and /ask); OpenTelemetry tracing (agent run >
+      turn > Claude request / tool > retrieval > rerank); paid agent eval gate in CI
+      (`.github/workflows/eval.yml`); next: cost and latency dashboard
 - [ ] **Phase 6: UI and deployment.** Web UI, public demo, write-up
 
 ## Quickstart
@@ -95,13 +97,26 @@ python -m evals.ask.sweep "recency=boost,top_k=8"   # free retrieval-only experi
 The runner hashes its own code, grader and questions and refuses to run after a change
 until a human re-approves it (`--approve-harness`), so the yardstick can't move silently.
 
+## Tracing
+
+```bash
+docker compose --profile tracing up -d jaeger      # local trace UI on :16686
+TRACING=otlp make report C=12485364                # or TRACING=console
+```
+
+One report is one trace: `kyb.agent.run` > `kyb.agent.turn` > the Claude SDK's own
+`anthropic.messages.create` span (model, tokens) and `kyb.tool.*` > `kyb.retrieve` >
+`kyb.rerank` (with lock wait vs compute time). Metadata only by default: prompts and
+answers are not exported. Any OTLP backend works via `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
 ## Design decisions
 
 - **Provider-neutral LLM interface** (`llm/base.py`): business logic depends on a
   Protocol, so models can be swapped and compared in the eval harness.
 - **Registry data is treated as untrusted input**: company and officer names are
   third-party text, so they are wrapped in tags and the system prompt forbids following
-  instructions inside them (a prompt-injection defence, tested in Phase 5).
+  instructions inside them (a prompt-injection defence; tested with planted attacks in
+  `evals/agent/attacks.py`).
 - **No decisions, only evidence**: the system surfaces risk indicators and follow-up
   checks; approval stays with a human, as regulated firms require.
 - **Measure before fixing**: the eval showed the reranker, not the prompt or the model,
