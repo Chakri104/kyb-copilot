@@ -5,6 +5,19 @@ Give it a company name or number; it gathers official registry data from Compani
 reads filings, and produces a cited risk brief that a bank or fintech onboarding analyst
 can act on.
 
+![KYB Copilot: a cached Tesco report with one citation's evidence open](docs/img/report-evidence.png)
+
+**Live demo:** *(link added after deploy, see `DEPLOY.md`)* ·
+**Write-up:** [`docs/WRITEUP.md`](docs/WRITEUP.md): what the evals found and what changed ·
+**Dashboard:** [`docs/dashboard.html`](docs/dashboard.html)
+
+| | |
+|---|---|
+| Agent reports fully correct | **100%** (14/14, baseline 71%) |
+| Prompt-injection attack runs resisted | **12/12** (3 attacks x 2 runs, with and without the scanner) |
+| Cost per report | **$0.08-0.33** (mean $0.16) |
+| `/ask` median answer time | **16 s** (was 53 s) |
+
 > Why this problem: KYB checks are slow, manual and regulated. Banks and fintechs
 > (business accounts, SME lending, payments onboarding) spend significant analyst time
 > per business customer. This project explores how far a well-evaluated GenAI system can
@@ -33,7 +46,7 @@ flowchart LR
 - [x] **Phase 3: Evaluation harness.** 52-question golden set plus 26 held-out, with
       human-verified answers, layer-by-layer metrics, judge with a sanity suite, one
       measured improvement round (held-out 54% -> 64% correct, 3x faster)
-- [ ] **Phase 4: Agent.** *(in progress)* Hand-written tool-use loop over 7 tools
+- [x] **Phase 4: Agent.** Hand-written tool-use loop over 7 tools
       (registry + filing search + iXBRL facts), rule-based registry signals, structured
       cited risk report with code-side checks; agent eval 71% -> 100% on 7 cases x 2
       (`evals/agent/RESULTS.md`)
@@ -48,7 +61,8 @@ flowchart LR
   - [x] Public-demo cost controls: daily caps on live runs (total and per visitor, race-safe
         in Postgres), runs cancelled when the visitor leaves, every run's cost logged
   - [x] Fly.io + Neon deploy (`DEPLOY.md`), models baked into the image
-  - [ ] Live demo link, screenshots and write-up
+  - [x] Screenshots and write-up (`docs/WRITEUP.md`)
+  - [ ] Live demo link (after `DEPLOY.md`)
 
 ## Quickstart
 

@@ -58,12 +58,13 @@ async function loadDemos() {
   }
 }
 
-async function openDemo(number) {
+async function openDemo(number, evidenceId) {
   history.replaceState(null, "", `#demo=${number}`); // shareable link to this report
   showOnly("report");
   $("report").replaceChildren(el("p", { class: "muted" }, "Loading…"));
   try {
     renderReport(await api(`/demo/${number}`), true);
+    if (evidenceId && EVIDENCE[evidenceId]) showEvidence(evidenceId);
   } catch (e) {
     $("report").replaceChildren(el("p", {}, `Could not load the report: ${e.message}`));
   }
@@ -302,5 +303,6 @@ function showOnly(id) {
 
 loadDemos();
 refreshQuota();
-const deep = location.hash.match(/^#demo=(\d{8}|[A-Z]{2}\d{6})$/);
-if (deep) openDemo(deep[1]);
+// #demo=<number> opens a cached report; &ev=<id> also opens one citation's evidence
+const deep = location.hash.match(/^#demo=(\d{8}|[A-Z]{2}\d{6})(?:&ev=([RSF]\d+))?$/);
+if (deep) openDemo(deep[1], deep[2]);
