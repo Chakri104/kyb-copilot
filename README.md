@@ -37,10 +37,11 @@ flowchart LR
       (registry + filing search + iXBRL facts), rule-based registry signals, structured
       cited risk report with code-side checks; agent eval 71% -> 100% on 7 cases x 2
       (`evals/agent/RESULTS.md`)
-- [ ] **Phase 5: Production hardening.** *(in progress)* Prompt-injection attacks in the
+- [x] **Phase 5: Production hardening.** Prompt-injection attacks in the
       eval and a code-side scanner (agent and /ask); OpenTelemetry tracing (agent run >
       turn > Claude request / tool > retrieval > rerank); paid agent eval gate in CI
-      (`.github/workflows/eval.yml`); next: cost and latency dashboard
+      (`.github/workflows/eval.yml`); quality, cost and latency dashboard
+      (`make dashboard` -> `docs/dashboard.html`)
 - [ ] **Phase 6: UI and deployment.** Web UI, public demo, write-up
 
 ## Quickstart

@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask report eval eval-agent judge-check
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask report eval eval-agent dashboard judge-check
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -45,6 +45,10 @@ eval:
 # usage: make eval-agent [ARGS="--variant v3 --cases bakery-report"]
 eval-agent:
 	.venv/bin/python -m evals.agent.run --reps 2 $(ARGS)
+
+# Rebuild docs/dashboard.html from saved eval results and traces (no API calls)
+dashboard:
+	.venv/bin/python -m evals.dashboard
 
 judge-check:
 	.venv/bin/python -m evals.ask.judge_check
