@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -100,6 +101,19 @@ class Step(BaseModel):
     usage: dict[str, int] | None = None
 
 
+class _Trace(list[Step]):
+    """The run's step list; also reports each step as it happens (live UI progress)."""
+
+    def __init__(self, on_step: Callable[[Step], None] | None) -> None:
+        super().__init__()
+        self._on_step = on_step
+
+    def append(self, step: Step) -> None:
+        super().append(step)
+        if self._on_step is not None:
+            self._on_step(step)
+
+
 class AgentRun(BaseModel):
     company_number: str
     status: str  # completed | budget_exhausted | max_turns | invalid_output
@@ -175,6 +189,7 @@ async def run_agent(
     effort: str = "medium",
     limits: Limits = Limits(),
     focus: str | None = None,
+    on_step: Callable[[Step], None] | None = None,
 ) -> AgentRun:
     """Run the agent inside one root span, so a whole report is one trace."""
     attrs: dict[str, AttributeValue] = {
@@ -183,7 +198,7 @@ async def run_agent(
         "kyb.focus": bool(focus),
     }
     with tracer.start_as_current_span("kyb.agent.run", attributes=attrs) as span:
-        run = await _run_agent(toolbox, client, model, effort, limits, focus)
+        run = await _run_agent(toolbox, client, model, effort, limits, focus, on_step)
         span.set_attributes(
             {
                 "kyb.status": run.status,
@@ -212,13 +227,14 @@ async def _run_agent(
     effort: str,
     limits: Limits,
     focus: str | None,
+    on_step: Callable[[Step], None] | None = None,
 ) -> AgentRun:
     start = time.perf_counter()
     task = f"Prepare the KYB risk report for company {toolbox.company_number}."
     if focus:
         task += f"\n\nThe reviewer especially wants to know: {focus}"
     messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
-    trace: list[Step] = []
+    trace: list[Step] = _Trace(on_step)
     usage, models = _Usage(), []
     tool_calls, status, report = 0, "max_turns", None
 

@@ -221,6 +221,7 @@ class Toolbox:
         eid = self._new_id("R", {"kind": "registry", "tool": tool, "label": label})
         body = json.dumps(data, default=str, separators=(",", ":"))
         self.contents[eid] = body
+        self.evidence[eid].excerpt = body[:1200]  # shown when a reader clicks the id
         return ToolOutput(
             f'<registry_record evidence_id="{eid}">\n{body}\n</registry_record>', [eid]
         )
@@ -302,6 +303,7 @@ class Toolbox:
             "F", {"kind": "facts", "tool": tool, "label": "What filed data this system holds"}
         )
         self.contents[eid] = note
+        self.evidence[eid].excerpt = note
         return ToolOutput(f'<data_note evidence_id="{eid}">\n{note}\n</data_note>', [eid])
 
     async def _tool_search_filings(self, query: str) -> ToolOutput:
@@ -320,7 +322,7 @@ class Toolbox:
                     "tool": "search_filings",
                     "period_end": c.made_up_date,
                     "pages": pages,
-                    "excerpt": c.content[:300],
+                    "excerpt": c.content[:1200],
                     "label": f"Annual report, period ending {c.made_up_date}, p.{pages}"
                     + (f" ({c.section})" if c.section else ""),
                 },
@@ -365,6 +367,7 @@ class Toolbox:
         )
         body = json.dumps(facts, separators=(",", ":"))
         self.contents[eid] = body
+        self.evidence[eid].excerpt = body[:1200]  # shown when a reader clicks the id
         return ToolOutput(
             f'<financial_facts evidence_id="{eid}">\n{body}\n</financial_facts>', [eid]
         )

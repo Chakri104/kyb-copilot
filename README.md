@@ -42,7 +42,13 @@ flowchart LR
       turn > Claude request / tool > retrieval > rerank); paid agent eval gate in CI
       (`.github/workflows/eval.yml`); quality, cost and latency dashboard
       (`make dashboard` -> `docs/dashboard.html`)
-- [ ] **Phase 6: UI and deployment.** Web UI, public demo, write-up
+- [ ] **Phase 6: UI and deployment.** *(in progress)*
+  - [x] Web UI at `/`: cached example reports, company search, live report with the agent's
+        steps streamed as they happen (SSE), clickable evidence ids, the code checks per report
+  - [x] Public-demo cost controls: daily caps on live runs (total and per visitor, race-safe
+        in Postgres), runs cancelled when the visitor leaves, every run's cost logged
+  - [x] Fly.io + Neon deploy (`DEPLOY.md`), models baked into the image
+  - [ ] Live demo link, screenshots and write-up
 
 ## Quickstart
 
@@ -50,7 +56,7 @@ flowchart LR
 cp .env.example .env        # add your Companies House and Anthropic API keys
 make install                # creates .venv and installs dependencies
 make test                   # runs the test suite (no network, no API keys needed)
-make dev                    # http://localhost:8000/docs
+make dev                    # web UI at http://localhost:8000, API docs at /docs
 ```
 
 Or with Docker: `make up`.
@@ -65,6 +71,9 @@ Or with Docker: `make up`.
 | POST | `/companies/{number}/brief` | LLM-written KYB brief from registry data |
 | POST | `/companies/{number}/ask` | Answer a question from the company's filings, with page citations |
 | POST | `/companies/{number}/report` | KYB agent: investigates registry + filings, returns a cited risk report with its trace and cost |
+| POST | `/companies/{number}/report/stream` | The same run as Server-Sent Events: each step as it finishes, then the report |
+| GET | `/demo`, `/demo/{number}` | Cached example reports (no API cost); `/#demo={number}` opens one in the UI |
+| GET | `/quota` | Live runs left today for this visitor (public demo only) |
 
 ## Evaluation
 

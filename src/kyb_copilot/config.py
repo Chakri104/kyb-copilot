@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     document_store_dir: Path = Path("data/documents")
 
     log_level: str = "INFO"
+    # Public demo: caps on live (paid) runs per UTC day (services/quota.py). Off locally.
+    demo_quota_enabled: bool = False
+    demo_daily_limit: int = 20  # all visitors together; ~$0.35 max per report
+    demo_per_visitor_limit: int = 3
+    demo_visitor_salt: SecretStr = SecretStr("change-me")  # set a random value in production
     # OpenTelemetry: off | console | otlp (see telemetry.py)
     tracing: Literal["off", "console", "otlp"] = "off"
 

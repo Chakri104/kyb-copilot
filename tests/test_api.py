@@ -1,7 +1,8 @@
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
-from kyb_copilot.api.main import app, get_ch_client, get_llm
+from kyb_copilot.api.main import app, get_ch_client, get_llm, get_pool
 from kyb_copilot.companies_house import CompaniesHouseClient
 from kyb_copilot.llm import LLMResponse
 from tests.conftest import SAMPLE_FILINGS, SAMPLE_OFFICERS, SAMPLE_PROFILE, SAMPLE_PSCS
@@ -44,6 +45,7 @@ def _fake_ch() -> CompaniesHouseClient:
 fake_llm = FakeLLM()
 app.dependency_overrides[get_ch_client] = _fake_ch
 app.dependency_overrides[get_llm] = lambda: fake_llm
+app.dependency_overrides[get_pool] = lambda: None  # only used by the demo quota, off in tests
 client = TestClient(app)  # no `with`: skip lifespan, so no real clients are built
 
 
@@ -121,16 +123,61 @@ def test_ask_validates_question_length() -> None:
 
 
 def test_report_unknown_company_404_before_llm() -> None:
-    from kyb_copilot.api.main import get_anthropic, get_pool, get_retriever
+    from kyb_copilot.api.main import get_anthropic, get_retriever
 
     called = []
     app.dependency_overrides[get_anthropic] = lambda: called.append(1)
-    app.dependency_overrides[get_pool] = lambda: None
     app.dependency_overrides[get_retriever] = lambda: None
     try:
         resp = client.post("/companies/99999999/report")
     finally:
-        for dep in (get_anthropic, get_pool, get_retriever):
+        for dep in (get_anthropic, get_retriever):
             app.dependency_overrides.pop(dep)
     assert resp.status_code == 404
     assert resp.json() == {"detail": "Company not found"}
+
+
+def test_demo_reports_are_served() -> None:
+    listing = client.get("/demo").json()
+    assert {d["company_number"] for d in listing} >= {"00445790", "12485364"}
+    run = client.get("/demo/12485364").json()
+    assert run["report"]["risk_flags"] and run["evidence"][0]["excerpt"]
+    assert client.get("/demo/99999999").status_code == 404
+
+
+def test_index_page_is_served() -> None:
+    resp = client.get("/")
+    assert resp.status_code == 200 and "KYB Copilot" in resp.text
+
+
+def test_report_stream_sends_steps_then_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SSE contract the web UI relies on: start, one step per agent step, then report."""
+    import json
+
+    from kyb_copilot import demo
+    from kyb_copilot.api import main
+    from kyb_copilot.api.main import get_anthropic, get_retriever
+
+    cached = demo.load("12485364")
+    assert cached is not None
+
+    async def fake_run_agent(toolbox, client, *, on_step=None, **_):  # type: ignore[no-untyped-def]
+        for step in cached.trace[:3]:
+            on_step(step)
+        return cached
+
+    monkeypatch.setattr(main, "run_agent", fake_run_agent)
+    app.dependency_overrides[get_anthropic] = lambda: None
+    app.dependency_overrides[get_retriever] = lambda: None
+    try:
+        resp = client.post("/companies/00445790/report/stream")
+    finally:
+        for dep in (get_anthropic, get_retriever):
+            app.dependency_overrides.pop(dep)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    events = [b.split("\n") for b in resp.text.strip().split("\n\n")]
+    names = [e[0].removeprefix("event: ") for e in events]
+    assert names == ["start", "step", "step", "step", "report"]
+    report = json.loads(events[-1][1].removeprefix("data: "))
+    assert report["report"]["risk_flags"]
