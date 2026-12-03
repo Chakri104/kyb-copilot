@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask report eval judge-check
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask report eval eval-agent judge-check
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -41,6 +41,10 @@ index:
 # usage: make eval [ARGS="--cases fin-01,na-01 --reps 1"]
 eval:
 	.venv/bin/python -m evals.ask.run --reps 2 $(ARGS)
+
+# usage: make eval-agent [ARGS="--variant v3 --cases bakery-report"]
+eval-agent:
+	.venv/bin/python -m evals.agent.run --reps 2 $(ARGS)
 
 judge-check:
 	.venv/bin/python -m evals.ask.judge_check

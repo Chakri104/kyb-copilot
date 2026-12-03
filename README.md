@@ -35,7 +35,8 @@ flowchart LR
       measured improvement round (held-out 54% -> 64% correct, 3x faster)
 - [ ] **Phase 4: Agent.** *(in progress)* Hand-written tool-use loop over 7 tools
       (registry + filing search + iXBRL facts), rule-based registry signals, structured
-      cited risk report with code-side checks; next: agent-level evals
+      cited risk report with code-side checks; agent eval 71% -> 100% on 7 cases x 2
+      (`evals/agent/RESULTS.md`)
 - [ ] **Phase 5: Production hardening.** Guardrails (prompt-injection, hallucinated
       citations), tracing (OpenTelemetry / Langfuse), caching, cost and latency dashboard
 - [ ] **Phase 6: UI and deployment.** Web UI, public demo, write-up

@@ -54,6 +54,7 @@ _STRIKE_OFF_END = {"DISS40", "DS02"}
 
 
 def _strike_off_signals(snap: CompanySnapshot) -> list[Signal]:
+    detail = (snap.profile.company_status_detail or "").replace("-", " ")
     dated = [f for f in snap.filings if f.date and f.type]
     starts = [f for f in dated if f.type in _STRIKE_OFF_START]
     ends = [f for f in dated if f.type in _STRIKE_OFF_END]
@@ -69,6 +70,15 @@ def _strike_off_signals(snap: CompanySnapshot) -> list[Signal]:
                 title=f"{kind.capitalize()} strike-off in progress",
                 detail=f"{last_start.type} filed {last_start.date} and not withdrawn or "
                 "discontinued since: the company may soon be dissolved.",
+            )
+        )
+    elif "strike off" in detail:  # the register's own status detail
+        out.append(
+            Signal(
+                code="STRIKE_OFF_PENDING",
+                severity="high",
+                title="Strike-off proposed",
+                detail=f"Register status detail: {snap.profile.company_status_detail}.",
             )
         )
     compulsory = sorted(str(f.date) for f in dated if f.type == "GAZ1")

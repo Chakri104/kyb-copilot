@@ -58,9 +58,10 @@ def _schema(props: dict[str, Any] | None = None) -> dict[str, Any]:
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_company_profile",
-        "description": "Companies House profile of the company under review: name, status, "
-        "type, incorporation date, SIC codes, registered office, and register "
-        "flags (accounts/confirmation overdue, insolvency history, charges).",
+        "description": "Companies House profile of the company under review: name, previous "
+        "names, status and status detail, type, incorporation date, SIC codes, registered "
+        "office, last accounts, due dates, and register flags (accounts or confirmation "
+        "statement overdue, insolvency history, charges).",
         "input_schema": _schema(),
     },
     {
@@ -144,6 +145,9 @@ class Toolbox:
     top_k: int = 8
     today: dt.date = field(default_factory=dt.date.today)
     evidence: dict[str, Evidence] = field(default_factory=dict)
+    # Full text behind each evidence id, exactly as the model saw it (used by the evals
+    # to check each claim against what it cites; kept out of the API response).
+    contents: dict[str, str] = field(default_factory=dict)
     _counters: dict[str, int] = field(default_factory=dict)
     # Registry responses are cached: the agent may ask twice, and the rule check at the
     # end reuses them instead of calling Companies House again.
@@ -198,6 +202,7 @@ class Toolbox:
     def _registry(self, tool: str, label: str, data: Any) -> ToolOutput:
         eid = self._new_id("R", {"kind": "registry", "tool": tool, "label": label})
         body = json.dumps(data, default=str, separators=(",", ":"))
+        self.contents[eid] = body
         return ToolOutput(
             f'<registry_record evidence_id="{eid}">\n{body}\n</registry_record>', [eid]
         )
@@ -248,10 +253,43 @@ class Toolbox:
             "get_registry_risk_signals", f"Rule-based registry checks as of {self.today}", data
         )
 
+    async def _documents_note(self) -> str:
+        """What this system holds for the company, stated as a fact the report can cite.
+
+        An earlier wording ("the accounts are scanned PDFs") was false for companies with
+        nothing ingested, and the agent repeated it: the agent eval caught it.
+        """
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT source_format, count(*), max(made_up_date) FROM documents"
+                " WHERE company_number = %s GROUP BY source_format",
+                (self.company_number,),
+            )
+            rows = await cur.fetchall()
+        if not rows:
+            return (
+                "No filed accounts have been downloaded into this system for this "
+                "company, so no filing text or tagged figures are available."
+            )
+        held = ", ".join(f"{n} {fmt} document(s), latest period {d}" for fmt, n, d in rows)
+        pdf_only = all(fmt == "pdf" for fmt, _, _ in rows)
+        return f"Filed accounts held in this system: {held}." + (
+            " They are scanned PDFs, so there are no tagged iXBRL figures; use search_filings."
+            if pdf_only
+            else ""
+        )
+
+    def _absence(self, tool: str, note: str) -> ToolOutput:
+        eid = self._new_id(
+            "F", {"kind": "facts", "tool": tool, "label": "What filed data this system holds"}
+        )
+        self.contents[eid] = note
+        return ToolOutput(f'<data_note evidence_id="{eid}">\n{note}\n</data_note>', [eid])
+
     async def _tool_search_filings(self, query: str) -> ToolOutput:
         result = await self.retriever.retrieve(self.company_number, query, self.top_k)
         if not result.chunks:
-            return ToolOutput("No filed reports are indexed for this company.", [])
+            return self._absence("search_filings", await self._documents_note())
         parts, ids = [], []
         for c in result.chunks:
             pages = (
@@ -270,6 +308,7 @@ class Toolbox:
                 },
             )
             ids.append(eid)
+            self.contents[eid] = f"[{c.section or ''}] {c.content}"
             parts.append(
                 f'<source id="{eid}" period_end="{c.made_up_date}" pages="{pages}" '
                 f'section="{html.escape(c.section or "", quote=True)}">\n{c.content}\n</source>'
@@ -287,11 +326,7 @@ class Toolbox:
             )
             rows = await cur.fetchall()
         if not rows:
-            return ToolOutput(
-                "No tagged iXBRL figures: this company's accounts are scanned "
-                "PDFs. Use search_filings for figures instead.",
-                [],
-            )
+            return self._absence("get_financial_facts", await self._documents_note())
         facts = [
             {
                 "concept": r[0].split(":")[-1],
@@ -311,6 +346,7 @@ class Toolbox:
             },
         )
         body = json.dumps(facts, separators=(",", ":"))
+        self.contents[eid] = body
         return ToolOutput(
             f'<financial_facts evidence_id="{eid}">\n{body}\n</financial_facts>', [eid]
         )

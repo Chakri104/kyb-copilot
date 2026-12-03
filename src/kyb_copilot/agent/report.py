@@ -27,6 +27,11 @@ class RiskFlag(BaseModel):
     added_by_check: bool = False  # True if code added it because the agent left it out
 
 
+class FollowUp(BaseModel):
+    check: str
+    evidence: list[str]  # may be empty for generic advice; must cite any fact it uses
+
+
 class RiskReport(BaseModel):
     company_name: str
     summary: str
@@ -34,7 +39,7 @@ class RiskReport(BaseModel):
     people_and_control: list[Finding]
     financials: list[Finding]
     risk_flags: list[RiskFlag]
-    follow_up_checks: list[str]
+    follow_up_checks: list[FollowUp]
     limitations: list[str]
 
 
@@ -72,7 +77,14 @@ REPORT_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             }
         ),
-        "follow_up_checks": _arr({"type": "string"}),
+        "follow_up_checks": _arr(
+            {
+                "type": "object",
+                "properties": {"check": {"type": "string"}, "evidence": _arr({"type": "string"})},
+                "required": ["check", "evidence"],
+                "additionalProperties": False,
+            }
+        ),
         "limitations": _arr({"type": "string"}),
     },
     "required": [
@@ -120,6 +132,8 @@ def check_report(
         if not ids:
             checks.uncited_items.append(label[:120])
         checks.invalid_evidence += [i for i in ids if i not in evidence_ids]
+    for fu in report.follow_up_checks:  # citations optional here, but must be real
+        checks.invalid_evidence += [i for i in fu.evidence if i not in evidence_ids]
     reported = {r.rule for r in report.risk_flags if r.rule}
     checks.missing_signals = sorted(signal_codes - reported)
     checks.unknown_rules = sorted(reported - signal_codes)

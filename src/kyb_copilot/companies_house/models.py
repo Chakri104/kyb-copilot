@@ -30,19 +30,36 @@ class CompanySearchItem(_CHModel):
     address_snippet: str | None = None
 
 
+class LastAccounts(_CHModel):
+    made_up_to: dt.date | None = None
+    type: str | None = None  # e.g. full, group, micro-entity
+
+
 class AccountsInfo(_CHModel):
     overdue: bool | None = None
+    next_due: dt.date | None = None
+    last_accounts: LastAccounts | None = None
 
 
 class ConfirmationStatement(_CHModel):
     overdue: bool | None = None
+    next_due: dt.date | None = None
+    last_made_up_to: dt.date | None = None
+
+
+class PreviousName(_CHModel):
+    name: str
+    effective_from: dt.date | None = None
+    ceased_on: dt.date | None = None
 
 
 class CompanyProfile(_CHModel):
     company_number: str
     company_name: str
     company_status: str | None = None
+    company_status_detail: str | None = None  # e.g. active-proposal-to-strike-off
     type: str | None = None
+    previous_company_names: list[PreviousName] = Field(default_factory=list)
     date_of_creation: dt.date | None = None
     date_of_cessation: dt.date | None = None
     sic_codes: list[str] = Field(default_factory=list)

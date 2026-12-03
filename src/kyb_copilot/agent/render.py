@@ -31,7 +31,11 @@ def to_markdown(run: AgentRun) -> str:
     lines += _findings("Overview", r.overview)
     lines += _findings("People and control", r.people_and_control)
     lines += _findings("Financials", r.financials)
-    lines += ["## Suggested follow-up checks", *(f"- {x}" for x in r.follow_up_checks), ""]
+    lines += [
+        "## Suggested follow-up checks",
+        *(f"- {x.check}{_cite(x.evidence)}" for x in r.follow_up_checks),
+        "",
+    ]
     lines += ["## Limitations", *(f"- {x}" for x in r.limitations), ""]
     lines += ["## Evidence", *(f"- **{e.id}** {e.label}" for e in run.evidence), ""]
     c = run.checks

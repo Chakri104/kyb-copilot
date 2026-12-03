@@ -105,6 +105,11 @@ def test_strike_off_pending_and_history() -> None:
     assert "1 compulsory" in sigs["COMPULSORY_STRIKE_OFF_HISTORY"].title
 
 
+def test_strike_off_from_status_detail() -> None:
+    snap = _snap({"company_status_detail": "active-proposal-to-strike-off"})
+    assert "STRIKE_OFF_PENDING" in _codes(snap)
+
+
 def test_discontinued_strike_off_is_not_pending() -> None:
     filings = [_filing("2025-12-02", "DISS40"), _filing("2025-06-24", "GAZ1")]
     codes = _codes(_snap(filings=filings))
@@ -131,13 +136,17 @@ def _report(**kw: Any) -> RiskReport:
 
 def test_check_report() -> None:
     r = _report(
+        follow_up_checks=[
+            {"check": "generic", "evidence": []},
+            {"check": "cites a fake", "evidence": ["F7"]},
+        ],
         overview=[{"statement": "ok", "evidence": ["R1"]}, {"statement": "bare", "evidence": []}],
         risk_flags=[
             {"title": "t", "severity": "low", "detail": "d", "evidence": ["S9"], "rule": "MADE_UP"}
         ],
     )
     c = check_report(r, {"R1"}, {"HAS_CHARGES"})
-    assert c.invalid_evidence == ["S9"]
+    assert c.invalid_evidence == ["F7", "S9"]  # an uncited generic follow-up is fine
     assert c.uncited_items == ["bare"]
     assert c.missing_signals == ["HAS_CHARGES"]
     assert c.unknown_rules == ["MADE_UP"]
@@ -320,3 +329,38 @@ async def test_filing_history_tool(cat: str) -> None:
     out = await _toolbox().run("get_filing_history", {"category": cat})
     assert out.evidence_ids == ["R1"] and not out.is_error
     assert isinstance(Filing.model_validate({"type": "AA"}), Filing)
+
+
+class _FakePool:
+    """Answers every query with the same rows (enough for the no-data paths)."""
+
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self.rows = rows
+
+    def connection(self) -> "_FakePool":
+        return self
+
+    async def __aenter__(self) -> "_FakePool":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def execute(self, *args: Any) -> "_FakePool":
+        return self
+
+    async def fetchall(self) -> list[tuple[Any, ...]]:
+        return self.rows
+
+
+class _EmptyRetriever:
+    async def retrieve(self, company_number: str, query: str, top_k: int = 6) -> RetrievalResult:
+        return RetrievalResult([])
+
+
+async def test_no_data_replies_are_factual_and_citable() -> None:
+    tb = Toolbox("00445790", _ch(), _EmptyRetriever(), _FakePool([]), today=TODAY)  # type: ignore[arg-type]
+    out = await tb.run("search_filings", {"query": "going concern"})
+    assert out.evidence_ids == ["F1"]
+    assert "No filed accounts have been downloaded" in tb.contents["F1"]
+    assert "scanned" not in tb.contents["F1"]  # the old, false wording
