@@ -112,6 +112,10 @@ until a human re-approves it (`--approve-harness`), so the yardstick can't move 
   evidence id (R# registry, S# filing extract, F# iXBRL fact) that code checks was really
   returned by a tool. The strike-off rule came from the agent: it found a pending
   voluntary strike-off in a company the register still showed as "active".
+- **Prompt injection, measured then defended** (`agent/guardrails.py`): planted
+  instructions in filings and registry fields were resisted by the model 6/6; a
+  deterministic scanner adds defence in depth (warns the model, logs the hit, guarantees a
+  SUSPECTED_INJECTION flag), checked for false positives on all 3,033 real filing chunks.
 - **Agent tools are bound to one company**: no tool takes a company number, so text in a
   filing cannot steer the agent to look up anyone else.
 - **Baseline first**: the single-call brief is the baseline the Phase 4 agent must beat

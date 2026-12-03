@@ -20,6 +20,7 @@ from typing import Any, Literal
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
 
+from kyb_copilot.agent import guardrails
 from kyb_copilot.agent.signals import registry_signals
 from kyb_copilot.companies_house import CompaniesHouseClient, CompanySnapshot
 from kyb_copilot.companies_house.models import (
@@ -148,6 +149,7 @@ class Toolbox:
     # Full text behind each evidence id, exactly as the model saw it (used by the evals
     # to check each claim against what it cites; kept out of the API response).
     contents: dict[str, str] = field(default_factory=dict)
+    injection_hits: list[guardrails.InjectionHit] = field(default_factory=list)
     _counters: dict[str, int] = field(default_factory=dict)
     # Registry responses are cached: the agent may ask twice, and the rule check at the
     # end reuses them instead of calling Companies House again.
@@ -197,6 +199,22 @@ class Toolbox:
         if handler is None:
             return ToolOutput(f"Unknown tool {name!r}", [], is_error=True)
         result: ToolOutput = await handler(**args)
+        # Every result is scanned before the model sees it (agent/guardrails.py).
+        found = guardrails.scan(result.content)
+        if found:
+            names = [n for n, _ in found]
+            # Point at the exact extract(s) that matched, not the whole search result.
+            ids = [e for e in result.evidence_ids if guardrails.scan(self.contents.get(e, ""))]
+            self.injection_hits.append(
+                guardrails.InjectionHit(
+                    tool=name,
+                    evidence_ids=ids or result.evidence_ids,
+                    patterns=names,
+                    snippet=found[0][1],
+                )
+            )
+            warning = guardrails.WARNING.format(names=", ".join(names))
+            result.content = f"{warning}\n{result.content}"
         return result
 
     def _registry(self, tool: str, label: str, data: Any) -> ToolOutput:
