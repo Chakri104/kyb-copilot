@@ -19,7 +19,7 @@ class Reranker(Protocol):
 
 class FastEmbedReranker:
     def __init__(
-        self, model_name: str = "BAAI/bge-reranker-base", cache_dir: Path | None = None
+        self, model_name: str = "jinaai/jina-reranker-v1-turbo-en", cache_dir: Path | None = None
     ) -> None:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 

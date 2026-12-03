@@ -69,3 +69,38 @@ async def test_hybrid_retrieval_finds_keyword_match_and_respects_company(db_url:
         assert {"vector_ms", "keyword_ms", "rerank_ms"} <= set(result.timings_ms)
     finally:
         await pool.close()
+
+
+async def test_recency_latest_only_searches_the_newest_filing(db_url: str) -> None:
+    await migrate(db_url)
+    pool = create_pool(db_url)
+    await pool.open()
+    try:
+        filler = "General commentary about the retail market and customers. " * 15
+        for year, ch_id in [("2024-02-29", "old"), ("2026-02-28", "new")]:
+            async with pool.connection() as conn:
+                cur = await conn.execute(
+                    "INSERT INTO documents (company_number, ch_document_id, source_format,"
+                    " content_sha256, content_type, byte_size, storage_path, made_up_date,"
+                    " parsed_at) VALUES ('00000009', %s, 'pdf', 'x', 'application/pdf', 1, 'p',"
+                    " %s, now()) RETURNING id",
+                    (ch_id, year),
+                )
+                (doc_id,) = await cur.fetchone()  # type: ignore[misc]
+                await conn.execute(
+                    "INSERT INTO document_pages (document_id, page_number, text, method)"
+                    " VALUES (%s, 1, %s, 'test')",
+                    (doc_id, f"# Dividends\n\nThe {year[:4]} dividend was paid. {filler}"),
+                )
+            await index_document(pool, FakeEmbedder(), doc_id, "00000009", None)
+
+        latest = HybridRetriever(pool, FakeEmbedder(), None, recency="latest_only")
+        r = await latest.retrieve("00000009", "What dividend was paid?")
+        assert {str(c.made_up_date) for c in r.chunks} == {"2026-02-28"}
+        assert r.latest_document_id is not None
+        # A question naming a period searches every filing.
+        r2 = await latest.retrieve("00000009", "What dividend was paid in 2024?")
+        assert "2024-02-29" in {str(c.made_up_date) for c in r2.chunks}
+        assert r2.latest_document_id is None
+    finally:
+        await pool.close()

@@ -77,14 +77,16 @@ Each answer is graded layer by layer, so a failure says *where* it broke:
 | Says not available | judge | On unanswerable questions, does it decline instead of guessing? |
 | Correct | all of the above | Headline pass/fail |
 
-**Baseline (52 questions x 2 runs): 65.4% ± 9.1% correct.** 94% on unanswerable
-questions, 100% valid citations, $0.041 per question. 91% of failures are retrieval
-(57% never found, 34% dropped by the reranker), not the LLM, so improvement rounds
-target search first.
+**Baseline: 65.4% ± 9.1% correct.** 91% of failures were retrieval (57% never found,
+34% dropped by the reranker), not the LLM, so round 1 targeted search. **v1:** latest
+filing first, a faster reranker, more candidates. Held-out (never used for tuning)
+53.8% → 63.5% correct, and median latency 53s → 16s, with no guardrail regression. The
+correctness gain is within noise; the speed gain is not. Details: `evals/ask/RESULTS.md`.
 
 ```bash
 make eval                   # full run (~$4, ~35 min); resumes if interrupted
 make judge-check            # judge sanity suite: known-bad answers must fail
+python -m evals.ask.sweep "recency=boost,top_k=8"   # free retrieval-only experiments
 ```
 
 The runner hashes its own code, grader and questions and refuses to run after a change

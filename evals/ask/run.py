@@ -29,8 +29,7 @@ from kyb_copilot.db import create_pool
 from kyb_copilot.llm.anthropic_provider import AnthropicProvider
 from kyb_copilot.llm.base import LLMError, LLMRefusalError, LLMResponse
 from kyb_copilot.llm.pricing import estimate_cost_usd
-from kyb_copilot.rag.embeddings import FastEmbedEmbedder
-from kyb_copilot.rag.reranking import FastEmbedReranker
+from kyb_copilot.rag.factory import build_retriever, retrieval_config
 from kyb_copilot.rag.retrieval import HybridRetriever, RetrievalResult
 from kyb_copilot.services.answering import SYSTEM_PROMPT, answer_question, render_sources
 
@@ -39,7 +38,19 @@ from . import grading
 HERE = Path(__file__).parent
 CASES = HERE / "cases.jsonl"
 FLOW = Path(".claude/hillclimb/ask")
-HARNESS_FILES = [HERE / "run.py", HERE / "grading.py", HERE / "regrade.py", CASES]
+# Held-out set: written before tuning; run only on the baseline and the final winner,
+# and its transcripts are never read when choosing changes.
+SETS = {
+    "dev": (CASES, FLOW),
+    "holdout": (HERE / "holdout.jsonl", Path(".claude/hillclimb/ask-holdout")),
+}
+HARNESS_FILES = [
+    HERE / "run.py",
+    HERE / "grading.py",
+    HERE / "regrade.py",
+    CASES,
+    HERE / "holdout.jsonl",
+]
 
 
 class RecordingRetriever:
@@ -85,13 +96,15 @@ def append(path: Path, row: dict[str, Any]) -> None:
 
 async def run_case(
     case: dict[str, Any], rep: int, retriever: HybridRetriever, llm: AnthropicProvider,
-    judge: grading.Judge, requested_model: str,
+    judge: grading.Judge, requested_model: str, top_k: int, config: dict[str, object],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:  # fmt: skip
     rec_r, rec_l = RecordingRetriever(retriever), RecordingLLM(llm)
     t0 = time.perf_counter()
     refused = False
     try:
-        result = await answer_question(case["company_number"], case["question"], rec_r, rec_l)
+        result = await answer_question(
+            case["company_number"], case["question"], rec_r, rec_l, top_k
+        )
         answer, stop_reason = result.answer_markdown, result.stop_reason
     except LLMRefusalError:
         refused, answer, stop_reason, result = True, "", "refusal", None
@@ -155,6 +168,7 @@ async def run_case(
         "refusal": refused,
         "invalid_citations": result.invalid_citations if result else [],
         "meta": {
+            "config": config,
             "company_number": case["company_number"],
             "answerable": case["answerable"],
             "sources": [
@@ -218,11 +232,11 @@ def summarise(rows: list[dict[str, Any]], n_errors: int) -> None:
 
 
 async def main_async(args: argparse.Namespace) -> int:
-    state_dir = FLOW
-    sha_file = state_dir / "harness.sha256"
+    cases_file, state_dir = SETS[args.set]
+    sha_file = FLOW / "harness.sha256"  # one approval covers both sets
     sha = harness_sha()
     if args.approve_harness:
-        state_dir.mkdir(parents=True, exist_ok=True)
+        FLOW.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 (startup, before any I/O)
         sha_file.write_text(sha + "\n")
         print(f"harness approved: {sha[:12]}")
     elif not sha_file.exists() or sha_file.read_text().strip() != sha:
@@ -230,7 +244,7 @@ async def main_async(args: argparse.Namespace) -> int:
         print(f"{msg}\nReview the change, then re-run with --approve-harness.", file=sys.stderr)
         return 2
 
-    cases = [json.loads(line) for line in CASES.open()]
+    cases = [json.loads(line) for line in cases_file.open()]
     if args.cases:
         wanted = set(args.cases.split(","))
         cases = [c for c in cases if c["id"] in wanted]
@@ -248,11 +262,9 @@ async def main_async(args: argparse.Namespace) -> int:
     pool = create_pool(s.database_url, max_size=4)
     await pool.open()
     try:
-        embedder, reranker = await asyncio.gather(
-            asyncio.to_thread(FastEmbedEmbedder, s.embedding_model, s.model_cache_dir),
-            asyncio.to_thread(FastEmbedReranker, s.reranker_model, s.model_cache_dir),
-        )
-        retriever = HybridRetriever(pool, embedder, reranker)
+        retriever = await build_retriever(pool, s)
+        config = {**retrieval_config(s), "llm_model": s.llm_model, "llm_effort": s.llm_effort}
+        print(f"config: {config}")
         llm = AnthropicProvider(model=s.llm_model, effort=s.llm_effort, api_key=key)
         judge = grading.Judge(api_key=key)
         sem = asyncio.Semaphore(args.concurrency)
@@ -262,7 +274,10 @@ async def main_async(args: argparse.Namespace) -> int:
                 t0 = time.perf_counter()
                 try:
                     row, trace = await asyncio.wait_for(
-                        run_case(case, rep, retriever, llm, judge, s.llm_model), args.timeout_s
+                        run_case(
+                            case, rep, retriever, llm, judge, s.llm_model, s.answer_top_k, config
+                        ),
+                        args.timeout_s,
                     )
                 except TimeoutError:
                     append(
@@ -304,6 +319,7 @@ async def main_async(args: argparse.Namespace) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--variant", default="baseline")
+    parser.add_argument("--set", choices=sorted(SETS), default="dev")
     parser.add_argument("--reps", type=int, default=1)
     parser.add_argument("--cases", help="comma-separated case ids (default: all)")
     parser.add_argument("--concurrency", type=int, default=3)

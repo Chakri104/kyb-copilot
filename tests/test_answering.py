@@ -40,3 +40,15 @@ def test_sources_are_wrapped_and_attributes_escaped() -> None:
     assert rendered.startswith("<sources>\n<source ")
     assert 'id="S1" period_end="2026-02-28" pages="44-45"' in rendered
     assert "&quot;and&quot; &lt;uncertainties&gt;" in rendered  # can't break out of the tag
+
+
+def test_names_period_detects_years_and_comparisons() -> None:
+    from kyb_copilot.rag.retrieval import names_period
+
+    for q in ["What was PBT in 2023/24?", "How did cash change versus last year?",
+              "Is revenue growing?", "Compare the dividend with the prior year",
+              "When were the 2025 accounts approved?"]:  # fmt: skip
+        assert names_period(q), q
+    for q in ["What was Tesco's operating profit last year?", "Who audits the accounts?",
+              "Is the company a going concern?"]:  # fmt: skip
+        assert not names_period(q), q

@@ -12,9 +12,7 @@ from kyb_copilot.config import get_settings
 from kyb_copilot.db import create_pool
 from kyb_copilot.llm.anthropic_provider import AnthropicProvider
 from kyb_copilot.llm.pricing import estimate_cost_usd
-from kyb_copilot.rag.embeddings import FastEmbedEmbedder
-from kyb_copilot.rag.reranking import FastEmbedReranker
-from kyb_copilot.rag.retrieval import HybridRetriever
+from kyb_copilot.rag.factory import build_retriever
 from kyb_copilot.services.answering import answer_question
 
 
@@ -23,18 +21,16 @@ async def _run(company_number: str, questions: list[str], show_sources: bool) ->
     pool = create_pool(s.database_url, max_size=2)
     await pool.open()
     try:
-        embedder, reranker = await asyncio.gather(
-            asyncio.to_thread(FastEmbedEmbedder, s.embedding_model, s.model_cache_dir),
-            asyncio.to_thread(FastEmbedReranker, s.reranker_model, s.model_cache_dir),
-        )
-        retriever = HybridRetriever(pool, embedder, reranker)
+        retriever = await build_retriever(pool, s)
         llm = AnthropicProvider(
             model=s.llm_model,
             effort=s.llm_effort,
             api_key=s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else None,
         )
         for q in questions:
-            r = await answer_question(normalise_company_number(company_number), q, retriever, llm)
+            r = await answer_question(
+                normalise_company_number(company_number), q, retriever, llm, s.answer_top_k
+            )
             cost = estimate_cost_usd(r.model, r.input_tokens, r.output_tokens) or 0.0
             print(f"\n{'=' * 80}\nQ: {q}\n{'-' * 80}\n{r.answer_markdown}\n{'-' * 80}")
             if show_sources:

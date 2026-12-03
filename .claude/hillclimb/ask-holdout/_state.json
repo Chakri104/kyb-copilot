@@ -1,0 +1,29 @@
+{
+  "schema": "hillclimb/v2",
+  "metrics": [
+    {"id": "correct", "label": "Correct", "kind": "binary"},
+    {"id": "fact_recall", "label": "Fact recall", "kind": "float", "scale": 1},
+    {"id": "supported", "label": "Supported", "kind": "binary"},
+    {"id": "honest_miss", "label": "Honest miss", "kind": "binary", "better": "lower"},
+    {"id": "abstained", "label": "Says N/A", "kind": "binary"},
+    {"id": "context_recall", "label": "Answer in ctx", "kind": "float", "scale": 1},
+    {"id": "context_recall_cand", "label": "Answer in 30", "kind": "float", "scale": 1},
+    {"id": "recall_at_6", "label": "Recall@6", "kind": "float", "scale": 1},
+    {"id": "recall_cand", "label": "Recall@30", "kind": "float", "scale": 1},
+    {"id": "mrr", "label": "MRR", "kind": "float", "scale": 1},
+    {"id": "citations_valid", "label": "Cites valid", "kind": "binary"},
+    {"id": "uncited", "label": "Uncited lines", "kind": "float", "scale": 10, "better": "lower"}
+  ],
+  "perf_fields": [
+    {"id": "latency_s", "label": "Total", "unit": "s"},
+    {"id": "rerank_s", "label": "Rerank", "unit": "s"},
+    {"id": "llm_s", "label": "LLM", "unit": "s"},
+    {"id": "cost_usd", "label": "Cost", "unit": "$"},
+    {"id": "in_tokens", "label": "In tok"},
+    {"id": "out_tokens", "label": "Out tok"}
+  ],
+  "prices": {
+    "claude-opus-5-5": {"in": 4.0, "out": 20.0},
+    "claude-sonnet-5-5": {"in": 2.0, "out": 10.0}
+  }
+}

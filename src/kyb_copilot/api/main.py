@@ -1,6 +1,5 @@
 """FastAPI application: HTTP layer only; logic lives in services/."""
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -24,8 +23,7 @@ from kyb_copilot.config import get_settings
 from kyb_copilot.db import create_pool
 from kyb_copilot.llm import LLMError, LLMProvider, LLMRefusalError
 from kyb_copilot.llm.anthropic_provider import AnthropicProvider
-from kyb_copilot.rag.embeddings import FastEmbedEmbedder
-from kyb_copilot.rag.reranking import FastEmbedReranker
+from kyb_copilot.rag.factory import build_retriever
 from kyb_copilot.rag.retrieval import HybridRetriever
 from kyb_copilot.services.answering import AnswerResult, answer_question
 from kyb_copilot.services.briefing import BriefResult, build_company_brief
@@ -50,12 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.pool = create_pool(settings.database_url)
     await app.state.pool.open()
-    # Local models load once at startup (a few seconds), not per request.
-    embedder, reranker = await asyncio.gather(
-        asyncio.to_thread(FastEmbedEmbedder, settings.embedding_model, settings.model_cache_dir),
-        asyncio.to_thread(FastEmbedReranker, settings.reranker_model, settings.model_cache_dir),
-    )
-    app.state.retriever = HybridRetriever(app.state.pool, embedder, reranker)
+    app.state.retriever = await build_retriever(app.state.pool, settings)
     yield
     await app.state.ch_client.aclose()
     await app.state.pool.close()
@@ -150,7 +143,8 @@ async def ask(
 ) -> AnswerResult:
     number = normalise_company_number(company_number)
     try:
-        result = await answer_question(number, body.question, retriever, llm)
+        top_k = get_settings().answer_top_k
+        result = await answer_question(number, body.question, retriever, llm, top_k)
     except LLMRefusalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LLMError as exc:

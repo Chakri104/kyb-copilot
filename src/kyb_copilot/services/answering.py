@@ -118,9 +118,13 @@ def check_citations(answer: str, n_sources: int) -> CitationCheck:
 
 
 async def answer_question(
-    company_number: str, question: str, retriever: Retriever, llm: LLMProvider
+    company_number: str,
+    question: str,
+    retriever: Retriever,
+    llm: LLMProvider,
+    top_k: int = 6,
 ) -> AnswerResult:
-    retrieval = await retriever.retrieve(company_number, question)
+    retrieval = await retriever.retrieve(company_number, question, top_k)
     chunks = retrieval.chunks
     timings = dict(retrieval.timings_ms)
 

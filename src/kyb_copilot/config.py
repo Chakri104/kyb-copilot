@@ -28,7 +28,12 @@ class Settings(BaseSettings):
     # Local embedding model; changing it requires `make index ARGS=--reindex`
     # and a matching vector(...) size in the chunks table.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
-    reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_model: str = "jinaai/jina-reranker-v1-turbo-en"
+    # Retrieval settings chosen by the eval (evals/ask/RESULTS.md, round v1).
+    # Override via env vars, e.g. RETRIEVAL_RECENCY=none.
+    retrieval_candidates: int = 60  # chunks reranked per question
+    retrieval_recency: Literal["none", "boost", "latest_only"] = "latest_only"
+    answer_top_k: int = 8  # sources passed to the LLM
     # Downloaded model files. The library's default is a temp folder the OS may clear.
     model_cache_dir: Path = Path("data/models")
 

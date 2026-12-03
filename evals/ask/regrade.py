@@ -16,9 +16,8 @@ from typing import Any
 
 from kyb_copilot.config import get_settings
 from kyb_copilot.db import create_pool
-from kyb_copilot.rag.embeddings import FastEmbedEmbedder
-from kyb_copilot.rag.reranking import FastEmbedReranker
-from kyb_copilot.rag.retrieval import HybridRetriever, RetrievalResult
+from kyb_copilot.rag.factory import build_retriever
+from kyb_copilot.rag.retrieval import RetrievalResult
 
 from . import grading
 from .run import CASES, FLOW, harness_sha, summarise
@@ -40,11 +39,7 @@ async def main_async(variant: str) -> int:
     pool = create_pool(s.database_url, max_size=4)
     await pool.open()
     try:
-        embedder, reranker = await asyncio.gather(
-            asyncio.to_thread(FastEmbedEmbedder, s.embedding_model, s.model_cache_dir),
-            asyncio.to_thread(FastEmbedReranker, s.reranker_model, s.model_cache_dir),
-        )
-        retriever = HybridRetriever(pool, embedder, reranker)
+        retriever = await build_retriever(pool, s)
         judge = grading.Judge(api_key=key)
         retrievals: dict[str, RetrievalResult] = {}
         for cid in sorted({r["prompt_id"] for r in rows}):
