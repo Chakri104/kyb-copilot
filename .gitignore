@@ -8,3 +8,9 @@ __pycache__/
 dist/
 *.egg-info/
 data/
+# eval output: transcripts, reports and archived result files are regenerable
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/state.json
+.claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/results.2*.jsonl

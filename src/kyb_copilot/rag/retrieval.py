@@ -11,6 +11,7 @@ import datetime as dt
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -39,6 +40,13 @@ class RetrievalResult:
     vector_ids: list[int] = field(default_factory=list)
     keyword_ids: list[int] = field(default_factory=list)
     timings_ms: dict[str, int] = field(default_factory=dict)
+    candidates: list[RetrievedChunk] = field(default_factory=list)  # all reranked, best first
+
+
+class Retriever(Protocol):
+    async def retrieve(
+        self, company_number: str, query: str, top_k: int = 6
+    ) -> RetrievalResult: ...
 
 
 def reciprocal_rank_fusion(*rankings: Sequence[int], k: int = RRF_K) -> dict[int, float]:
@@ -141,4 +149,4 @@ class HybridRetriever:
             chunks.sort(key=lambda c: c.rerank_score or 0.0, reverse=True)
             timings["rerank_ms"] = int((time.perf_counter() - t3) * 1000)
 
-        return RetrievalResult(chunks[:top_k], vector_ids, keyword_ids, timings)
+        return RetrievalResult(chunks[:top_k], vector_ids, keyword_ids, timings, chunks)

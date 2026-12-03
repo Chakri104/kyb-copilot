@@ -57,4 +57,5 @@ class AnthropicProvider:
             output_tokens=response.usage.output_tokens,
             latency_ms=int((time.perf_counter() - start) * 1000),
             request_id=response._request_id,
+            stop_reason=response.stop_reason,
         )

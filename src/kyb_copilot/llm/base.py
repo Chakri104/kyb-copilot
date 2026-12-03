@@ -32,6 +32,7 @@ class LLMResponse:
     output_tokens: int
     latency_ms: int
     request_id: str | None = None
+    stop_reason: str | None = None  # "max_tokens" means the answer was cut off
 
 
 class LLMProvider(Protocol):

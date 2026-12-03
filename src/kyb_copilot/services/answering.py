@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel
 
 from kyb_copilot.llm.base import LLMProvider
-from kyb_copilot.rag.retrieval import HybridRetriever, RetrievedChunk
+from kyb_copilot.rag.retrieval import RetrievedChunk, Retriever
 
 SYSTEM_PROMPT = """\
 You are a KYB analyst at a UK bank. You answer questions about a company using only \
@@ -68,6 +68,7 @@ class AnswerResult(BaseModel):
     input_tokens: int
     output_tokens: int
     timings_ms: dict[str, int]
+    stop_reason: str | None = None
 
 
 @dataclass
@@ -117,7 +118,7 @@ def check_citations(answer: str, n_sources: int) -> CitationCheck:
 
 
 async def answer_question(
-    company_number: str, question: str, retriever: HybridRetriever, llm: LLMProvider
+    company_number: str, question: str, retriever: Retriever, llm: LLMProvider
 ) -> AnswerResult:
     retrieval = await retriever.retrieve(company_number, question)
     chunks = retrieval.chunks
@@ -154,5 +155,5 @@ async def answer_question(
         company_number=company_number, question=question, answer_markdown=resp.text,
         sources=sources, invalid_citations=check.invalid, uncited_statements=check.uncited,
         model=resp.model, input_tokens=resp.input_tokens, output_tokens=resp.output_tokens,
-        timings_ms=timings,
+        timings_ms=timings, stop_reason=resp.stop_reason,
     )  # fmt: skip

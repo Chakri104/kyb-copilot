@@ -27,10 +27,12 @@ flowchart LR
 
 - [x] **Phase 1: Foundations.** Companies House client (async, retries, typed models),
       provider-neutral LLM interface, baseline brief endpoint, Docker, CI, tests
-- [ ] **Phase 2: RAG over filings.** Ingest accounts PDFs, chunking, embeddings in pgvector,
-      hybrid search (BM25 + vector), reranking, citations
-- [ ] **Phase 3: Evaluation harness.** Golden set of 100+ companies/questions, retrieval
-      metrics, faithfulness and citation accuracy, LLM-as-judge, eval gate in CI
+- [x] **Phase 2: RAG over filings.** Download accounts (iXBRL preferred, OCR for scanned
+      PDFs), structure-aware chunking, local embeddings in pgvector, hybrid search
+      (vector + keyword, RRF), cross-encoder reranking, answers with checked citations
+- [ ] **Phase 3: Evaluation harness.** *(in progress)* 52-question golden set with
+      human-verified answers, layer-by-layer metrics, judge with a sanity suite,
+      measured improvement rounds; next: eval gate in CI
 - [ ] **Phase 4: Agent.** Tool-using agent (registry lookups, officer network, filing
       search), structured risk report, agent-level evals
 - [ ] **Phase 5: Production hardening.** Guardrails (prompt-injection, hallucinated
@@ -56,6 +58,37 @@ Or with Docker: `make up`.
 | GET | `/companies/search?q=...` | Search the register by name |
 | GET | `/companies/{number}` | Profile, officers, PSCs and recent filings |
 | POST | `/companies/{number}/brief` | LLM-written KYB brief from registry data |
+| POST | `/companies/{number}/ask` | Answer a question from the company's filings, with page citations |
+
+## Evaluation
+
+`evals/ask/` measures the `/ask` flow on 52 questions about Tesco PLC and a micro-entity
+bakery, written from five analyst seed questions. 9 of them cannot be answered from the
+filings, where the right answer is to say so. Expected answers were taken from the filing
+pages and checked by script.
+
+Each answer is graded layer by layer, so a failure says *where* it broke:
+
+| Metric | Graded by | Question it answers |
+|---|---|---|
+| Answer in 30 candidates / in top 6 | code | Did search find the figure? Did it survive reranking? |
+| Fact recall | code | Are the required figures in the answer? |
+| Supported | Sonnet 5.5 judge | Any material claim the sources don't support? |
+| Says not available | judge | On unanswerable questions, does it decline instead of guessing? |
+| Correct | all of the above | Headline pass/fail |
+
+**Baseline (52 questions x 2 runs): 65.4% ± 9.1% correct.** 94% on unanswerable
+questions, 100% valid citations, $0.041 per question. 91% of failures are retrieval
+(57% never found, 34% dropped by the reranker), not the LLM, so improvement rounds
+target search first.
+
+```bash
+make eval                   # full run (~$4, ~35 min); resumes if interrupted
+make judge-check            # judge sanity suite: known-bad answers must fail
+```
+
+The runner hashes its own code, grader and questions and refuses to run after a change
+until a human re-approves it (`--approve-harness`), so the yardstick can't move silently.
 
 ## Design decisions
 
@@ -66,6 +99,8 @@ Or with Docker: `make up`.
   instructions inside them (a prompt-injection defence, tested in Phase 5).
 - **No decisions, only evidence**: the system surfaces risk indicators and follow-up
   checks; approval stays with a human, as regulated firms require.
+- **Measure before fixing**: the eval showed the reranker, not the prompt or the model,
+  was the bottleneck; guessing would have tuned the wrong layer.
 - **Baseline first**: the single-call brief is the baseline the Phase 4 agent must beat
   on the eval set.
 

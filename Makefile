@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask eval judge-check
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -33,6 +33,13 @@ ask:
 # usage: make index [C="00445790"] [ARGS=--reindex]
 index:
 	.venv/bin/python -m kyb_copilot.index $(C) $(ARGS)
+
+# usage: make eval [ARGS="--cases fin-01,na-01 --reps 1"]
+eval:
+	.venv/bin/python -m evals.ask.run --reps 2 $(ARGS)
+
+judge-check:
+	.venv/bin/python -m evals.ask.judge_check
 
 lint:
 	.venv/bin/ruff check . && .venv/bin/ruff format --check .
