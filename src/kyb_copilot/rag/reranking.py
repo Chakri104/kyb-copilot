@@ -25,6 +25,10 @@ class FastEmbedReranker:
 
         self.model_name = model_name
         self._model = TextCrossEncoder(model_name, cache_dir=str(cache_dir) if cache_dir else None)
+        # One rerank at a time. ONNX Runtime already spreads a single call over every CPU
+        # core; parallel calls just fight over them. Measured: the agent's 6 parallel
+        # searches each took >60s together, against a few seconds each when queued.
+        self._lock = asyncio.Lock()
 
     async def score(self, query: str, passages: list[str]) -> list[float]:
         if not passages:
@@ -33,4 +37,5 @@ class FastEmbedReranker:
         def run() -> list[float]:
             return [float(s) for s in self._model.rerank(query, passages)]
 
-        return await asyncio.to_thread(run)  # CPU-bound
+        async with self._lock:
+            return await asyncio.to_thread(run)  # CPU-bound

@@ -166,10 +166,13 @@ class CompaniesHouseClient:
         )
         return [PersonWithSignificantControl.model_validate(i) for i in items]
 
-    async def get_filing_history(self, company_number: str, max_items: int = 25) -> list[Filing]:
-        """Most recent filings first (the API's default order)."""
+    async def get_filing_history(
+        self, company_number: str, max_items: int = 25, category: str | None = None
+    ) -> list[Filing]:
+        """Most recent filings first (the API's default order), optionally one category."""
         number = normalise_company_number(company_number)
-        items = await self._get_items(f"/company/{number}/filing-history", max_items)
+        params = {"category": category} if category else None
+        items = await self._get_items(f"/company/{number}/filing-history", max_items, params=params)
         return [Filing.model_validate(i) for i in items]
 
     async def get_accounts_filings(self, company_number: str, max_items: int = 10) -> list[Filing]:

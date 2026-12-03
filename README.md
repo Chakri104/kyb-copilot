@@ -30,11 +30,12 @@ flowchart LR
 - [x] **Phase 2: RAG over filings.** Download accounts (iXBRL preferred, OCR for scanned
       PDFs), structure-aware chunking, local embeddings in pgvector, hybrid search
       (vector + keyword, RRF), cross-encoder reranking, answers with checked citations
-- [ ] **Phase 3: Evaluation harness.** *(in progress)* 52-question golden set with
-      human-verified answers, layer-by-layer metrics, judge with a sanity suite,
-      measured improvement rounds; next: eval gate in CI
-- [ ] **Phase 4: Agent.** Tool-using agent (registry lookups, officer network, filing
-      search), structured risk report, agent-level evals
+- [x] **Phase 3: Evaluation harness.** 52-question golden set plus 26 held-out, with
+      human-verified answers, layer-by-layer metrics, judge with a sanity suite, one
+      measured improvement round (held-out 54% -> 64% correct, 3x faster)
+- [ ] **Phase 4: Agent.** *(in progress)* Hand-written tool-use loop over 7 tools
+      (registry + filing search + iXBRL facts), rule-based registry signals, structured
+      cited risk report with code-side checks; next: agent-level evals
 - [ ] **Phase 5: Production hardening.** Guardrails (prompt-injection, hallucinated
       citations), tracing (OpenTelemetry / Langfuse), caching, cost and latency dashboard
 - [ ] **Phase 6: UI and deployment.** Web UI, public demo, write-up
@@ -59,6 +60,7 @@ Or with Docker: `make up`.
 | GET | `/companies/{number}` | Profile, officers, PSCs and recent filings |
 | POST | `/companies/{number}/brief` | LLM-written KYB brief from registry data |
 | POST | `/companies/{number}/ask` | Answer a question from the company's filings, with page citations |
+| POST | `/companies/{number}/report` | KYB agent: investigates registry + filings, returns a cited risk report with its trace and cost |
 
 ## Evaluation
 
@@ -103,6 +105,14 @@ until a human re-approves it (`--approve-harness`), so the yardstick can't move 
   checks; approval stays with a human, as regulated firms require.
 - **Measure before fixing**: the eval showed the reranker, not the prompt or the model,
   was the bottleneck; guessing would have tuned the wrong layer.
+- **The model plans, code guarantees** (`agent/`): standard KYB checks (status,
+  overdue filings, strike-off, churn, control changes) are rules in code; the agent must
+  report each one, and any it drops is added back and flagged. Every finding cites an
+  evidence id (R# registry, S# filing extract, F# iXBRL fact) that code checks was really
+  returned by a tool. The strike-off rule came from the agent: it found a pending
+  voluntary strike-off in a company the register still showed as "active".
+- **Agent tools are bound to one company**: no tool takes a company number, so text in a
+  filing cannot steer the agent to look up anyone else.
 - **Baseline first**: the single-call brief is the baseline the Phase 4 agent must beat
   on the eval set.
 

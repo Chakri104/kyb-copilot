@@ -1,4 +1,4 @@
-.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask eval judge-check
+.PHONY: install dev test test-unit lint typecheck check up down db migrate ingest parse index ask report eval judge-check
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -29,6 +29,10 @@ parse:
 # usage: make ask C=00445790 Q="What are the principal risks?"
 ask:
 	.venv/bin/python -m kyb_copilot.ask $(C) "$(Q)" --sources
+
+# usage: make report C=12485364 [FOCUS="Has ownership changed?"]
+report:
+	.venv/bin/python -m kyb_copilot.report $(C) $(if $(FOCUS),--focus "$(FOCUS)")
 
 # usage: make index [C="00445790"] [ARGS=--reindex]
 index:

@@ -118,3 +118,19 @@ def test_ask_returns_answer_with_checked_citations() -> None:
 def test_ask_validates_question_length() -> None:
     resp = client.post("/companies/00445790/ask", json={"question": "?"})
     assert resp.status_code == 422
+
+
+def test_report_unknown_company_404_before_llm() -> None:
+    from kyb_copilot.api.main import get_anthropic, get_pool, get_retriever
+
+    called = []
+    app.dependency_overrides[get_anthropic] = lambda: called.append(1)
+    app.dependency_overrides[get_pool] = lambda: None
+    app.dependency_overrides[get_retriever] = lambda: None
+    try:
+        resp = client.post("/companies/99999999/report")
+    finally:
+        for dep in (get_anthropic, get_pool, get_retriever):
+            app.dependency_overrides.pop(dep)
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Company not found"}

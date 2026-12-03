@@ -5,11 +5,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
 from kyb_copilot import __version__
+from kyb_copilot.agent import AgentRun, Toolbox, run_agent
 from kyb_copilot.companies_house import (
     CompaniesHouseClient,
     CompaniesHouseError,
@@ -46,6 +49,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
         ),
     )
+    # One shared SDK client for the agent (the provider above wraps its own).
+    app.state.anthropic = anthropic.AsyncAnthropic(
+        api_key=(
+            settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
+        ),
+        max_retries=5,
+    )
     app.state.pool = create_pool(settings.database_url)
     await app.state.pool.open()
     app.state.retriever = await build_retriever(app.state.pool, settings)
@@ -72,13 +82,29 @@ def get_retriever(request: Request) -> HybridRetriever:
     return retriever
 
 
+def get_anthropic(request: Request) -> anthropic.AsyncAnthropic:
+    client: anthropic.AsyncAnthropic = request.app.state.anthropic
+    return client
+
+
+def get_pool(request: Request) -> AsyncConnectionPool:
+    pool: AsyncConnectionPool = request.app.state.pool
+    return pool
+
+
 CHClient = Annotated[CompaniesHouseClient, Depends(get_ch_client)]
 LLM = Annotated[LLMProvider, Depends(get_llm)]
 Retriever = Annotated[HybridRetriever, Depends(get_retriever)]
+Anthropic = Annotated[anthropic.AsyncAnthropic, Depends(get_anthropic)]
+Pool = Annotated[AsyncConnectionPool, Depends(get_pool)]
 
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+
+
+class ReportRequest(BaseModel):
+    focus: str | None = Field(default=None, min_length=3, max_length=500)
 
 
 @app.exception_handler(InvalidCompanyNumberError)
@@ -152,7 +178,40 @@ async def ask(
         raise HTTPException(status_code=503, detail="LLM unavailable") from exc
     logger.info(
         "ask company=%s sources=%d invalid_citations=%d uncited=%d timings=%s",
-        number, len(result.sources), len(result.invalid_citations),
-        len(result.uncited_statements), result.timings_ms,
-    )  # fmt: skip
+        number,
+        len(result.sources),
+        len(result.invalid_citations),
+        len(result.uncited_statements),
+        result.timings_ms,
+    )
     return result
+
+
+@app.post("/companies/{company_number}/report")
+async def risk_report(
+    company_number: str,
+    ch: CHClient,
+    retriever: Retriever,
+    client: Anthropic,
+    pool: Pool,
+    body: ReportRequest | None = None,
+) -> AgentRun:
+    """Run the KYB agent: it gathers registry and filing evidence, then writes a cited report."""
+    s = get_settings()
+    toolbox = Toolbox(
+        normalise_company_number(company_number), ch, retriever, pool, top_k=s.answer_top_k
+    )
+    await toolbox.profile()  # 404 / 422 before spending anything on the LLM
+    try:
+        return await run_agent(
+            toolbox,
+            client,
+            model=s.llm_model,
+            effort=s.llm_effort,
+            focus=body.focus if body else None,
+        )
+    except LLMRefusalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LLMError as exc:
+        logger.warning("LLM error: %s", exc)
+        raise HTTPException(status_code=503, detail="LLM unavailable") from exc
