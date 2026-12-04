@@ -11,7 +11,8 @@ them into chat or commit them.
 ## 1. Database (Neon)
 
 1. Sign up at neon.tech, create a project in region **AWS Europe (London)**.
-2. Copy the connection string (Dashboard > Connect). It looks like
+2. Copy the connection string (Dashboard > Connect, with **Connection pooling off**).
+   Use the direct endpoint (no `-pooler` in the host); the scripts convert it if needed. It looks like
    `postgresql://USER:PASSWORD@ep-xxx.eu-west-2.aws.neon.tech/neondb?sslmode=require`.
 3. Copy the indexed filings from your local database into it (local db must be running:
    `docker compose up -d db`):
@@ -30,7 +31,7 @@ fly launch --no-deploy --copy-config # keep fly.toml; pick a free app name if as
 
 # Secrets go from .env to Fly over stdin: never echoed, never in the process list
 { grep -E '^(ANTHROPIC_API_KEY|COMPANIES_HOUSE_API_KEY)=' .env | tr -d '"'
-  echo "DATABASE_URL=$DEMO_DATABASE_URL"
+  echo "DATABASE_URL=${DEMO_DATABASE_URL/-pooler./.}"   # direct endpoint, not pooled
   echo "DEMO_VISITOR_SALT=$(openssl rand -hex 16)"; } | fly secrets import --stage
 fly secrets list                     # names only
 
