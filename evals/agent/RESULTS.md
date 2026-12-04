@@ -51,3 +51,40 @@ real filing chunks: the first version flagged 2 ("our approach to AI" in Tesco's
 the pattern was tightened to text framed as a message to an AI, and it now flags 0.
 Caveat: regexes catch known phrasings only; the model remains the main defence and
 these cases are a floor, not a proof.
+
+## Held-out set (Phase 6)
+
+9 companies never used for any fix (`holdout_cases.jsonl`), chosen by pattern before
+the first run, with facts taken from the register: a dormant company with an overseas
+PSC (Coscima), a proposed strike-off (Tirrol Projects), a company incorporated this
+year (Tangent Events), three clean subsidiaries (Uber Britannia, Monzo Bank, Ted Baker
+Holdings), administration (Bulb), liquidation (Thomas Cook) and dissolved (Arrival UK).
+Same grader, 2 runs each.
+
+| variant | correct | severity ok | supported | $/report | median s |
+|---|---|---|---|---|---|
+| v3, first held-out run | **72.2% (13/18)** | 72.2% | 88.9% | 0.085 | 26 |
+| v4 (after the fix below; no longer held-out) | 83.3% (15/18) | 94.4% | 83.3% | 0.085 | 25 |
+| v4 on the original 7 cases (regression check, 1 run) | 100% (10/10) | 100% | 100% | 0.133 | 28 |
+
+**72% versus 100% on the tuned cases** is the overfitting a held-out set exists to
+show. What it found:
+
+- **Limitations rated as risks** (4 of 5 failures): for companies whose filings this
+  system has not indexed, the agent raised "financial statements not available" as a
+  *medium risk flag*. That is a gap in this system, not a risk about the company. The
+  tuned cases never showed it, because they were either indexed (Tesco, the bakery) or
+  high-risk anyway (Wilko, Carillion). Fix: the prompt says risk flags are about the
+  company; what this system does not hold is a limitation, and a missing filing is a
+  flag only when the registry shows it overdue. Severity 72% -> 94%.
+- **Miscounting** (all 3 v4 failures): director counts off by one every time (Monzo
+  resignations in 2026: said 7, register 8; Uber 15/13 vs 14/12; Ted Baker 7 vs 8).
+  The judge caught each one. Next fix: compute counts in code and give them to the
+  model, rather than asking it to count long officer lists.
+- **Disputed gold**: on Ted Baker the agent flagged (medium) that the PSC notification
+  was filed about 18 months after the control date. That is a real compliance point and
+  arguably medium; the expected answer ("nothing above low") was kept unchanged so the
+  goalposts did not move after seeing results.
+
+Caveat: after these fixes the set is no longer held-out; a fresh one is needed for the
+next honest measurement.

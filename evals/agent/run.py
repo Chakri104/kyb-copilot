@@ -187,10 +187,15 @@ def grade(case: dict[str, Any], run: AgentRun, verdict: dict[str, Any] | None) -
 
 
 async def main_async(
-    variant: str, reps: int, only: set[str] | None, concurrency: int, min_correct: float | None
+    variant: str,
+    reps: int,
+    only: set[str] | None,
+    concurrency: int,
+    min_correct: float | None,
+    cases_file: Path = CASES,
 ) -> int:
     s = get_settings()
-    cases = [c for c in map(json.loads, CASES.open()) if not only or c["id"] in only]
+    cases = [c for c in map(json.loads, cases_file.open()) if not only or c["id"] in only]
     out = FLOW / variant
     (out / "traces").mkdir(parents=True, exist_ok=True)
     results = out / "results.jsonl"
@@ -324,6 +329,12 @@ def summarise(rows: list[dict[str, Any]]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--variant", default="baseline")
+    parser.add_argument(
+        "--cases-file",
+        type=Path,
+        default=CASES,
+        help="e.g. evals/agent/holdout_cases.jsonl (never used for fixes)",
+    )
     parser.add_argument("--reps", type=int, default=1)
     parser.add_argument("--cases", help="comma-separated case ids")
     parser.add_argument("--concurrency", type=int, default=2)
@@ -332,7 +343,11 @@ def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
     only = set(args.cases.split(",")) if args.cases else None
     raise SystemExit(
-        asyncio.run(main_async(args.variant, args.reps, only, args.concurrency, args.min_correct))
+        asyncio.run(
+            main_async(
+                args.variant, args.reps, only, args.concurrency, args.min_correct, args.cases_file
+            )
+        )
     )
 
 

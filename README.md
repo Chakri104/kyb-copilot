@@ -13,7 +13,7 @@ can act on.
 
 | | |
 |---|---|
-| Agent reports fully correct | **100%** (14/14, baseline 71%) |
+| Agent reports fully correct | **100%** on the 7 tuned cases (baseline 71%); **72% -> 83%** on 9 held-out companies |
 | Prompt-injection attack runs resisted | **12/12** (3 attacks x 2 runs, with and without the scanner) |
 | Cost per report | **$0.08-0.33** (mean $0.16) |
 | `/ask` median answer time | **16 s** (was 53 s) |

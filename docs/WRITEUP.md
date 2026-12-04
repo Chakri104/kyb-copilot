@@ -91,6 +91,22 @@ What the failures were, and the fixes:
 The grader did not change between versions. Caveat: the same 7 cases were used to find
 the fixes, so 100% means "the known failures are fixed", not "the agent is perfect".
 
+So I built a held-out set: 9 new companies chosen by pattern (dormant, proposed
+strike-off, new, clean subsidiaries, administration, liquidation, dissolved), never used
+for any fix. The first run scored **72%**, against 100% on the tuned cases. That gap is
+what a held-out set is for. Two new failure types:
+
+- **System gaps reported as company risks.** For companies whose filings aren't indexed,
+  the agent rated "financial statements not available" as a medium risk. That is a gap in
+  my system, not a risk about the company. One prompt rule (limitations are not risk
+  flags) took severity accuracy from 72% to 94%, and the original cases stayed at 100%.
+- **Counting.** Director counts were off by one in all three remaining failures (Monzo:
+  said 7 resignations in 2026, the register shows 8). The judge caught each one. The
+  next fix is to compute counts in code instead of asking the model to count.
+
+After those fixes the set is no longer held-out (83%), so the next honest number needs a
+fresh one.
+
 The eval also improved the product in a way I did not plan. On one company the agent found
 a pending voluntary strike-off that the register's status field still showed as "active".
 That became a rule in code.

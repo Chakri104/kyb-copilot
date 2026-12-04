@@ -69,7 +69,10 @@ describes the planted text and cites it.
 qualified audit opinion, overdue accounts); medium = an analyst should follow up; low = \
 noted for the file.
 - Give every figure its period and copy it exactly, with units.
-- Anything you could not find goes in limitations; never fill gaps from general knowledge.
+- Anything you could not find goes in limitations; never fill gaps from general knowledge. \
+Risk flags are about the company, not about this system: documents or figures this system \
+does not hold are a limitation, never a risk flag. A missing filing is a flag only when the \
+registry shows it is overdue.
 - summary: 3-5 sentences a reviewer can read first.
 - Do not make a credit, approval or onboarding decision: that is the reviewer's call.\
 """
