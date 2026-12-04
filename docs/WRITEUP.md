@@ -102,10 +102,13 @@ what a held-out set is for. Two new failure types:
   flags) took severity accuracy from 72% to 94%, and the original cases stayed at 100%.
 - **Counting.** Director counts were off by one in all three remaining failures (Monzo:
   said 7 resignations in 2026, the register shows 8). The judge caught each one. The
-  next fix is to compute counts in code instead of asking the model to count.
+  fix was the same principle as the rule checks: code computes the counts and gives them
+  to the model. No counting errors after that.
 
-After those fixes the set is no longer held-out (83%), so the next honest number needs a
-fresh one.
+After those fixes the set scores 89%, but it is no longer held-out, so the next honest
+number needs a fresh one. The two remaining failures are a judgement call I left
+unchanged: the agent rates an 18-month-late ownership notification as medium, where my
+expected answer said low.
 
 The eval also improved the product in a way I did not plan. On one company the agent found
 a pending voluntary strike-off that the register's status field still showed as "active".

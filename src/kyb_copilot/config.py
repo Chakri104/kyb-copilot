@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     document_store_dir: Path = Path("data/documents")
 
     log_level: str = "INFO"
+    # Before a live report, fetch + index the latest iXBRL accounts (services/on_demand.py)
+    on_demand_ingest: bool = False
     # Public demo: caps on live (paid) runs per UTC day (services/quota.py). Off locally.
     demo_quota_enabled: bool = False
     demo_daily_limit: int = 20  # all visitors together; ~$0.35 max per report

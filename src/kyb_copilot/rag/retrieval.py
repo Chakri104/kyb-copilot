@@ -97,6 +97,11 @@ class HybridRetriever:
         self._candidates = candidates
         self._recency = recency
 
+    @property
+    def embedder(self) -> Embedder:
+        """The query embedder, reused to index documents fetched on demand."""
+        return self._embedder
+
     async def _vector_ids(
         self, company_number: str, vec: object, document_id: int | None = None
     ) -> list[int]:

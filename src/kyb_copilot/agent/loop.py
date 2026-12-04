@@ -68,7 +68,9 @@ describes the planted text and cites it.
 - Severity: high = needs review before onboarding (e.g. going concern doubt, insolvency, \
 qualified audit opinion, overdue accounts); medium = an analyst should follow up; low = \
 noted for the file.
-- Give every figure its period and copy it exactly, with units.
+- Give every figure its period and copy it exactly, with units. For numbers of officers, \
+appointments or resignations, use the counts in the get_officers result; do not count \
+lists yourself.
 - Anything you could not find goes in limitations; never fill gaps from general knowledge. \
 Risk flags are about the company, not about this system: documents or figures this system \
 does not hold are a limitation, never a risk flag. A missing filing is a flag only when the \

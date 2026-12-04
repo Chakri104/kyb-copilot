@@ -66,6 +66,8 @@ Same grader, 2 runs each.
 | v3, first held-out run | **72.2% (13/18)** | 72.2% | 88.9% | 0.085 | 26 |
 | v4 (after the fix below; no longer held-out) | 83.3% (15/18) | 94.4% | 83.3% | 0.085 | 25 |
 | v4 on the original 7 cases (regression check, 1 run) | 100% (10/10) | 100% | 100% | 0.133 | 28 |
+| v5 (counts computed in code) | **88.9% (16/18)** | 88.9% | 94.4% | 0.083 | 23 |
+| v5 on the bakery cases (regression check, 1 run) | 100% (2/2) | 100% | 100% | 0.105 | 32 |
 
 **72% versus 100% on the tuned cases** is the overfitting a held-out set exists to
 show. What it found:
@@ -79,12 +81,16 @@ show. What it found:
   flag only when the registry shows it overdue. Severity 72% -> 94%.
 - **Miscounting** (all 3 v4 failures): director counts off by one every time (Monzo
   resignations in 2026: said 7, register 8; Uber 15/13 vs 14/12; Ted Baker 7 vs 8).
-  The judge caught each one. Next fix: compute counts in code and give them to the
-  model, rather than asking it to count long officer lists.
+  The judge caught each one. v5 fix: get_officers returns counts computed in code (by
+  role, director appointments and resignations by year) and the prompt says to use
+  them rather than count. No counting errors in v5; the only failures left are the
+  disputed Ted Baker severity below (both runs).
 - **Disputed gold**: on Ted Baker the agent flagged (medium) that the PSC notification
   was filed about 18 months after the control date. That is a real compliance point and
   arguably medium; the expected answer ("nothing above low") was kept unchanged so the
   goalposts did not move after seeing results.
 
-Caveat: after these fixes the set is no longer held-out; a fresh one is needed for the
-next honest measurement.
+Caveats: after these fixes the set is no longer held-out; a fresh one is needed for the
+next honest measurement. Since v5, Coscima's latest (iXBRL) accounts are indexed locally
+by the new on-demand ingest, so later runs of that case see filing figures that v3-v5
+did not.

@@ -13,7 +13,7 @@ can act on.
 
 | | |
 |---|---|
-| Agent reports fully correct | **100%** on the 7 tuned cases (baseline 71%); **72% -> 83%** on 9 held-out companies |
+| Agent reports fully correct | **100%** on the 7 tuned cases (baseline 71%); **72%** on 9 held-out companies at first, **89%** after two fixes |
 | Prompt-injection attack runs resisted | **12/12** (3 attacks x 2 runs, with and without the scanner) |
 | Cost per report | **$0.08-0.33** (mean $0.16) |
 | `/ask` median answer time | **16 s** (was 53 s) |
@@ -63,6 +63,10 @@ flowchart LR
   - [x] Fly.io + Neon deploy (`DEPLOY.md`), models baked into the image
   - [x] Screenshots and write-up (`docs/WRITEUP.md`)
   - [x] Live demo: https://kyb-copilot-demo.fly.dev
+  - [x] Held-out agent eval (9 unseen companies): 72% first run; fixes for "limitations
+        rated as risks" and miscounting (counts now computed in code) -> 89%
+  - [x] On-demand filings: before a live report, the latest accounts are fetched and,
+        when digital (iXBRL), parsed and indexed in about a second, with no LLM cost
 
 ## Quickstart
 

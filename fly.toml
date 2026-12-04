@@ -9,6 +9,8 @@ primary_region = "lhr"  # London: close to Companies House and UK visitors
   DEMO_QUOTA_ENABLED = "true"
   DEMO_DAILY_LIMIT = "20"
   DEMO_PER_VISITOR_LIMIT = "3"
+  ON_DEMAND_INGEST = "true"                 # fetch + index latest iXBRL accounts per report
+  DOCUMENT_STORE_DIR = "/tmp/kyb-documents" # raw files are disposable; parsed text is in Neon
 
 [http_service]
   internal_port = 8000

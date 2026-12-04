@@ -181,3 +181,36 @@ def test_report_stream_sends_steps_then_report(monkeypatch: pytest.MonkeyPatch) 
     assert names == ["start", "step", "step", "step", "report"]
     report = json.loads(events[-1][1].removeprefix("data: "))
     assert report["report"]["risk_flags"]
+
+
+def test_report_stream_fetches_filings_first_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kyb_copilot import demo
+    from kyb_copilot.api import main
+    from kyb_copilot.api.main import get_anthropic, get_retriever
+    from kyb_copilot.config import get_settings
+    from kyb_copilot.services.on_demand import PrepResult
+
+    cached = demo.load("12485364")
+    calls: list[str] = []
+
+    async def fake_prepare(number, ch, pool, retriever):  # type: ignore[no-untyped-def]
+        calls.append(number)
+        return PrepResult("indexed", "Downloaded and indexed the latest accounts", None, 2, 0.8)
+
+    async def fake_run_agent(toolbox, client, **_):  # type: ignore[no-untyped-def]
+        assert calls, "filings must be fetched before the agent starts"
+        return cached
+
+    monkeypatch.setattr(get_settings(), "on_demand_ingest", True)
+    monkeypatch.setattr(main, "_prepare_filings", fake_prepare)
+    monkeypatch.setattr(main, "run_agent", fake_run_agent)
+    app.dependency_overrides[get_anthropic] = lambda: None
+    app.dependency_overrides[get_retriever] = lambda: None
+    try:
+        resp = client.post("/companies/00445790/report/stream")
+    finally:
+        for dep in (get_anthropic, get_retriever):
+            app.dependency_overrides.pop(dep)
+    names = [b.split("\n")[0].removeprefix("event: ") for b in resp.text.strip().split("\n\n")]
+    assert names == ["start", "prep", "prep", "report"]
+    assert calls == ["00445790"]

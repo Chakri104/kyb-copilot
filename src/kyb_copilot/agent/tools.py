@@ -14,6 +14,7 @@ import asyncio
 import datetime as dt
 import html
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -112,7 +113,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "get_financial_facts",
         "description": "Exact figures tagged in the company's digital (iXBRL) accounts, e.g. "
         "net assets, cash, creditors, employees, for each period. Empty for "
-        "companies whose accounts were filed as scanned PDFs.",
+        "companies whose accounts were filed as PDFs or are not held in this system.",
         "input_schema": _schema(),
     },
 ]
@@ -135,6 +136,31 @@ class ToolOutput:
     content: str
     evidence_ids: list[str]
     is_error: bool = False
+
+
+def officer_counts(officers: list[Officer]) -> dict[str, Any]:
+    """Counts computed in code, over every officer on record (current and resigned).
+
+    The held-out eval showed the model miscounting long officer lists by one, so the
+    model is given these numbers instead of counting.
+    """
+    by_role: dict[str, dict[str, int]] = {}
+    appointed: Counter[str] = Counter()
+    resigned: Counter[str] = Counter()
+    for o in officers:
+        role = o.officer_role or "unknown"
+        r = by_role.setdefault(role, {"current": 0, "resigned": 0})
+        r["resigned" if o.resigned_on else "current"] += 1
+        if "director" in role:
+            if o.appointed_on:
+                appointed[str(o.appointed_on.year)] += 1
+            if o.resigned_on:
+                resigned[str(o.resigned_on.year)] += 1
+    return {
+        "by_role": by_role,
+        "director_appointments_by_year": dict(sorted(appointed.items())),
+        "director_resignations_by_year": dict(sorted(resigned.items())),
+    }
 
 
 @dataclass
@@ -235,10 +261,16 @@ class Toolbox:
         )
 
     async def _tool_get_officers(self, include_resigned: bool) -> ToolOutput:
-        rows = [o for o in await self.officers() if include_resigned or o.resigned_on is None]
+        everyone = await self.officers()
+        rows = [o for o in everyone if include_resigned or o.resigned_on is None]
         label = "Companies House officers" + (" (incl. resigned)" if include_resigned else "")
         return self._registry(
-            "get_officers", label, [o.model_dump(mode="json", exclude_none=True) for o in rows]
+            "get_officers",
+            label,
+            {
+                "counts": officer_counts(everyone),
+                "officers": [o.model_dump(mode="json", exclude_none=True) for o in rows],
+            },
         )
 
     async def _tool_get_persons_with_significant_control(self) -> ToolOutput:
@@ -285,6 +317,12 @@ class Toolbox:
                 (self.company_number,),
             )
             rows = await cur.fetchall()
+            cur = await conn.execute(
+                "SELECT count(*) FROM documents WHERE company_number = %s"
+                " AND source_format = 'pdf' AND parsed_at IS NULL",
+                (self.company_number,),
+            )
+            untranscribed = (await cur.fetchone() or (0,))[0]
         if not rows:
             return (
                 "No filed accounts have been downloaded into this system for this "
@@ -292,9 +330,14 @@ class Toolbox:
             )
         held = ", ".join(f"{n} {fmt} document(s), latest period {d}" for fmt, n, d in rows)
         pdf_only = all(fmt == "pdf" for fmt, _, _ in rows)
+        if untranscribed:
+            held += (
+                f"; {untranscribed} PDF accounts document(s) are downloaded but not "
+                "transcribed, so their text is not searchable"
+            )
         return f"Filed accounts held in this system: {held}." + (
-            " They are scanned PDFs, so there are no tagged iXBRL figures; use search_filings."
-            if pdf_only
+            " They are PDFs, so there are no tagged iXBRL figures; use search_filings."
+            if pdf_only and not untranscribed
             else ""
         )
 

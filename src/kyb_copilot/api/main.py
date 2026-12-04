@@ -36,6 +36,8 @@ from kyb_copilot.rag.retrieval import HybridRetriever
 from kyb_copilot.services import quota
 from kyb_copilot.services.answering import AnswerResult, answer_question
 from kyb_copilot.services.briefing import BriefResult, build_company_brief
+from kyb_copilot.services.on_demand import PrepResult, ensure_latest_accounts
+from kyb_copilot.storage import LocalDocumentStore
 from kyb_copilot.telemetry import setup_tracing, tracer
 
 logger = logging.getLogger("kyb_copilot")
@@ -226,6 +228,7 @@ async def risk_report(
     await toolbox.profile()  # 404 / 422 before spending anything on the LLM
     res = await _reserve(request, pool, "report", toolbox.company_number)
     status, cost = "error", None
+    await _prepare_filings(toolbox.company_number, ch, pool, retriever)
     try:
         run = await run_agent(
             toolbox,
@@ -299,6 +302,19 @@ async def quota_status(request: Request, pool: Pool) -> dict[str, Any]:
     return {"enabled": True, "remaining_today": left, "per_visitor": s.demo_per_visitor_limit}
 
 
+async def _prepare_filings(
+    number: str, ch: CompaniesHouseClient, pool: AsyncConnectionPool, retriever: HybridRetriever
+) -> PrepResult | None:
+    """Fetch and index the latest iXBRL accounts first, if enabled. Never raises."""
+    s = get_settings()
+    if not s.on_demand_ingest:
+        return None
+    store = LocalDocumentStore(s.document_store_dir)
+    prep = await ensure_latest_accounts(number, ch, pool, store, retriever.embedder)
+    logger.info("on-demand %s: %s (%.1fs)", number, prep.status, prep.seconds)
+    return prep
+
+
 def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
@@ -330,6 +346,18 @@ async def risk_report_stream(
     async def work() -> None:
         status, cost = "error", None
         try:
+            if get_settings().on_demand_ingest:
+                queue.put_nowait(
+                    _sse("prep", {"status": "running", "detail": "Fetching the latest accounts"})
+                )
+                prep = await _prepare_filings(toolbox.company_number, ch, pool, retriever)
+                if prep:
+                    queue.put_nowait(
+                        _sse(
+                            "prep",
+                            {"status": prep.status, "detail": prep.detail, "seconds": prep.seconds},
+                        )
+                    )
             run = await run_agent(
                 toolbox,
                 client,

@@ -121,6 +121,7 @@ async function runLive(item, focus, button) {
     $("elapsed").textContent = `${Math.round((Date.now() - started) / 1000)}s`;
   }, 500);
   let waiting = addStep(steps, "Claude", "planning the investigation", null, true);
+  let prepRow = null;
 
   try {
     const resp = await fetch(`/companies/${item.company_number}/report/stream`, {
@@ -146,6 +147,18 @@ async function runLive(item, focus, button) {
         buf = buf.slice(cut + 2);
         const ev = parseEvent(raw);
         if (!ev) continue;
+        if (ev.event === "prep") {
+          const p = ev.data;
+          if (p.status === "running") {
+            waiting?.remove(); // fetching comes first; Claude starts after
+            prepRow = addStep(steps, "Filings", p.detail, null, true);
+          } else {
+            prepRow?.remove();
+            addStep(steps, "Filings", p.detail, `${p.seconds}s`, false, p.status === "error");
+            if (waiting) steps.append(waiting);
+          }
+          continue;
+        }
         if (ev.event === "step") {
           waiting?.remove();
           const s = ev.data;

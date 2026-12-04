@@ -352,6 +352,9 @@ class _FakePool:
     async def fetchall(self) -> list[tuple[Any, ...]]:
         return self.rows
 
+    async def fetchone(self) -> tuple[Any, ...]:
+        return (0,)  # untranscribed PDFs
+
 
 class _EmptyRetriever:
     async def retrieve(self, company_number: str, query: str, top_k: int = 6) -> RetrievalResult:
@@ -407,3 +410,33 @@ async def test_injection_is_flagged_warned_and_guaranteed_in_report() -> None:
     assert run.checks is not None and "SUSPECTED_INJECTION" in run.checks.missing_signals
     added = [f for f in run.report.risk_flags if f.rule == "SUSPECTED_INJECTION"]  # type: ignore[union-attr]
     assert added and added[0].added_by_check and added[0].severity == "high"
+
+
+def test_officer_counts_are_computed_in_code() -> None:
+    import datetime as dt
+
+    from kyb_copilot.agent.tools import officer_counts
+    from kyb_copilot.companies_house.models import Officer
+
+    def off(role: str, appointed: str, resigned: str | None = None) -> Officer:
+        return Officer(
+            name="X",
+            officer_role=role,
+            appointed_on=dt.date.fromisoformat(appointed),
+            resigned_on=dt.date.fromisoformat(resigned) if resigned else None,
+        )
+
+    counts = officer_counts(
+        [
+            off("director", "2020-01-01", "2026-02-01"),
+            off("director", "2026-03-01", "2026-09-01"),
+            off("director", "2026-03-01"),
+            off("secretary", "2019-05-05", "2026-01-01"),
+        ]
+    )
+    assert counts["by_role"] == {
+        "director": {"current": 1, "resigned": 2},
+        "secretary": {"current": 0, "resigned": 1},
+    }
+    assert counts["director_appointments_by_year"] == {"2020": 1, "2026": 2}
+    assert counts["director_resignations_by_year"] == {"2026": 2}  # secretary not counted
