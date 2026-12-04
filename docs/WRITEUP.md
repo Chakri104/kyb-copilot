@@ -160,4 +160,5 @@ catch known phrasings, so these cases are a floor, not a proof.
 - Ingest filings on demand for any company, not only the pre-indexed ones.
 - Analyst feedback in the UI (mark a flag right or wrong) feeding the eval set.
 
+Live demo: [kyb-copilot-demo.fly.dev](https://kyb-copilot-demo.fly.dev) ·
 Source: [github.com/Chakri104/kyb-copilot](https://github.com/Chakri104/kyb-copilot)

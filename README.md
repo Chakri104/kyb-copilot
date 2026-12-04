@@ -7,7 +7,7 @@ can act on.
 
 ![KYB Copilot: a cached Tesco report with one citation's evidence open](docs/img/report-evidence.png)
 
-**Live demo:** *(link added after deploy, see `DEPLOY.md`)* ·
+**Live demo:** [kyb-copilot-demo.fly.dev](https://kyb-copilot-demo.fly.dev) (example: [Tesco report](https://kyb-copilot-demo.fly.dev/#demo=00445790)) ·
 **Write-up:** [`docs/WRITEUP.md`](docs/WRITEUP.md): what the evals found and what changed ·
 **Dashboard:** [`docs/dashboard.html`](docs/dashboard.html)
 
@@ -55,14 +55,14 @@ flowchart LR
       turn > Claude request / tool > retrieval > rerank); paid agent eval gate in CI
       (`.github/workflows/eval.yml`); quality, cost and latency dashboard
       (`make dashboard` -> `docs/dashboard.html`)
-- [ ] **Phase 6: UI and deployment.** *(in progress)*
+- [x] **Phase 6: UI and deployment.**
   - [x] Web UI at `/`: cached example reports, company search, live report with the agent's
         steps streamed as they happen (SSE), clickable evidence ids, the code checks per report
   - [x] Public-demo cost controls: daily caps on live runs (total and per visitor, race-safe
         in Postgres), runs cancelled when the visitor leaves, every run's cost logged
   - [x] Fly.io + Neon deploy (`DEPLOY.md`), models baked into the image
   - [x] Screenshots and write-up (`docs/WRITEUP.md`)
-  - [ ] Live demo link (after `DEPLOY.md`)
+  - [x] Live demo: https://kyb-copilot-demo.fly.dev
 
 ## Quickstart
 
